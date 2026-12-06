@@ -9,7 +9,11 @@ keep_vars = true
 binding = "STATE"
 id = "e4771b15e4af43d48f4ec67be61a2d12"
 
-# Check Telegram for new messages every minute (polling).
+# Address Telegram sends messages to (webhook). Without it the bot polls.
+[vars]
+PUBLIC_URL = "https://weekly-net.imuminov1-618.workers.dev"
+
+# Every minute: make sure the webhook is in place; poll if it can't be used.
 [triggers]
 crons = ["* * * * *"]
 

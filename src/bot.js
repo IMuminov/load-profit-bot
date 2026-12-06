@@ -16,7 +16,7 @@ export const KEYBOARD = {
 // settings.paid = security deposit already paid before these weeks.
 export const freshWeek = (start) => ({ start, loads: [], days: 7, depositOn: true });
 export function newState() {
-  return { settings: structuredClone(DEFAULT_SETTINGS), weeks: {}, lastWeek: null, lastLoad: null, pending: null, lastZip: null, trash: [], seen: [], undo: null, pendingRates: {}, pendingSet: null };
+  return { settings: structuredClone(DEFAULT_SETTINGS), weeks: {}, lastWeek: null, lastLoad: null, pending: null, lastZip: null, trash: [], seen: [], undo: null, pendingRates: {}, pendingSet: null, kbMsg: null };
 }
 export function normalize(s) {
   s = s || newState();
@@ -32,6 +32,7 @@ export function normalize(s) {
   if (s.undo === undefined) s.undo = null;
   s.pendingRates ||= {};
   if (s.pendingSet === undefined) s.pendingSet = null;
+  if (s.kbMsg === undefined) s.kbMsg = null;
   return s;
 }
 
@@ -76,6 +77,11 @@ export function parseDate(s, now) {
   if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
   let y = m[3] ? +m[3] : now.getUTCFullYear();
   if (y < 100) y += 2000;
+  if (!m[3]) {
+    // No year given: the date nearest to today (a "01-02" load sent on Dec 31 is next year's).
+    const t = Date.UTC(y, mo - 1, d) - now.getTime();
+    if (t > 182 * 864e5) y--; else if (t < -182 * 864e5) y++;
+  }
   return iso(y, mo, d);
 }
 
@@ -433,7 +439,7 @@ export function weekMenu(state, now) {
     const tag = k === cur ? "This week" : k === addDays(cur, -7) ? "Last week" : weekLabel(k);
     return [{ text: `${tag} · ${c.loads} load(s) · ${$(c.gross)}`, callback_data: "w:" + k }];
   });
-  return { reply: "Which week?", inline: rows };
+  return { reply: "Which week?", inline: [...rows, CLOSE] };
 }
 
 // Totals for any set of weeks; with a month, loads count by their date and
@@ -502,7 +508,7 @@ export function monthMenu(state, now) {
   if (ms.length <= 1) return { reply: viewMonth(state, ms[0] || curM) };
   return {
     reply: "Which month?",
-    inline: ms.slice(0, 12).map((ym) => [{ text: `${monthName(ym)} · ${$(aggregate(state, ym).gross)}`, callback_data: "m:" + ym }]),
+    inline: [...ms.slice(0, 12).map((ym) => [{ text: `${monthName(ym)} · ${$(aggregate(state, ym).gross)}`, callback_data: "m:" + ym }]), CLOSE],
   };
 }
 
@@ -525,6 +531,12 @@ const SETTINGS = {
   paid: { label: "🔒 Deposit already paid", fmt: $, steps: [50, 250], min: 0 },
 };
 const back = (to, text = "◀ Settings") => [{ text, callback_data: to }];
+// ◀ Back / ✖ Close: leaves the screen and shows this week's profit with the bottom buttons.
+const CLOSE = [{ text: "✖ Close", callback_data: "X" }];
+export function mainView(state, now) {
+  const p = pickWeek(state, now);
+  return viewProfit(state, p.start, p.title) + p.foot;
+}
 const fixedLine = (f) => `${f[0]} · ${$(f[1])}${f[2] ? " · by days" : ""}`;
 
 export function settingsMenu(state, note = "") {
@@ -537,6 +549,7 @@ export function settingsMenu(state, note = "") {
       ...Object.entries(SETTINGS).map(([k, d]) => [{ text: `${d.label}: ${d.fmt(S[k])}`, callback_data: "s:" + k }]),
       [{ text: `📅 Week counted by: ${S.weekby === "delivery" ? "delivery date" : "pickup date"}`, callback_data: "wb" }],
       [{ text: `🏠 Home zip: ${S.home || "not set"}`, callback_data: "s:home" }],
+      [{ text: "◀ Back", callback_data: "X" }],
     ],
   };
 }
@@ -674,16 +687,17 @@ export function handleCallback(data, stateIn, deps = {}) {
   const state = normalize(stateIn);
   const now = deps.now || new Date();
   state.pendingSet = null; // a tap cancels a "type a value" request; settingsCallback may set it again
+  if (data === "X") return { state, reply: mainView(state, now), fresh: true };
   const sc = settingsCallback(state, data);
   if (sc) return { state, ...sc };
   if (data === "W") return { state, ...weekMenu(state, now) };
   if (data === "M") return { state, ...monthMenu(state, now) };
   if (data.startsWith("w:")) {
     const k = data.slice(2);
-    return { state, reply: viewWeek(state, k, "Week"), inline: [[{ text: "◀ Other weeks", callback_data: "W" }]] };
+    return { state, reply: viewWeek(state, k, "Week"), inline: [[{ text: "◀ Other weeks", callback_data: "W" }, CLOSE[0]]] };
   }
   if (data.startsWith("m:")) {
-    return { state, reply: viewMonth(state, data.slice(2)), inline: [[{ text: "◀ Other months", callback_data: "M" }]] };
+    return { state, reply: viewMonth(state, data.slice(2)), inline: [[{ text: "◀ Other months", callback_data: "M" }, CLOSE[0]]] };
   }
   return { state, reply: "That button has expired. Tap a button below." };
 }

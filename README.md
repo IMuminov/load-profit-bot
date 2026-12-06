@@ -52,6 +52,7 @@ commands (`/help` lists them) still work for anyone who wants them.
 ## Free-plan limits
 
 Cloudflare's free plan allows 1,000 storage (KV) writes a day (reset 00:00 UTC).
-The bot writes nothing while idle; a message costs 2 writes (position in the
-Telegram queue + your data), a Settings tap 2, browsing weeks/months 1, a PDF
-2 more. That leaves room for roughly 500 messages a day.
+The bot writes nothing while idle. Messages arrive by webhook (instantly; set up
+by the Worker itself every minute from `PUBLIC_URL` and the `WEBHOOK_SECRET`
+secret), and each costs 1 write; a PDF 2 more. If the webhook can't be used the
+bot polls every minute instead (slower, 2 writes a message).

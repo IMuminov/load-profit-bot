@@ -99,7 +99,7 @@ assert.match(r.reply, /Last week \(Dec 7 – Dec 13\)/);
 r = await handle(BTN.week, r.state, MON);
 assert.equal(r.notices.length, 0);
 assert.equal(r.reply, "Which week?");
-assert.deepEqual(r.inline.map((x) => x[0].callback_data), ["w:2026-12-07", "w:2026-11-30"]);
+assert.deepEqual(r.inline.map((x) => x[0].callback_data), ["w:2026-12-07", "w:2026-11-30", "X"]);
 assert.match(r.inline[0][0].text, /^Last week · 1 load/);
 let cb = handleCallback("w:2026-12-07", r.state, MON);
 assert.match(cb.reply, /Week \(Dec 7 – Dec 13\)/);
@@ -234,5 +234,19 @@ assert.equal(rr.state.pending, null);
   // week/month buttons unaffected
   assert.equal(handleCallback("m:2026-12", q.state, SUN).reply.split("\n")[0], "December 2026");
 }
+
+// Back / Close: a fresh plain message (brings the bottom keyboard back)
+{
+  const q = await handle(BTN.settings, newState(), SUN);
+  assert.equal(q.inline.at(-1)[0].callback_data, "X");
+  const x = handleCallback("X", q.state, SUN);
+  assert.equal(x.fresh, true);
+  assert.match(x.reply, /NET PROFIT/);
+  assert.equal(x.inline, undefined);
+}
+// a date with no year means the nearest one
+assert.equal(parseDate("01-02", new Date("2026-12-31T12:00:00Z")), "2027-01-02");
+assert.equal(parseDate("12-30", new Date("2027-01-02T12:00:00Z")), "2026-12-30");
+assert.equal(parseDate("06-15", new Date("2026-06-10T12:00:00Z")), "2026-06-15");
 
 console.log("all tests passed");

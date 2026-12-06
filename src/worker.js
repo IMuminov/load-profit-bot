@@ -10,9 +10,43 @@ async function tg(env, method, body) {
   });
   return r.json().catch(() => ({ ok: false, description: "HTTP " + r.status }));
 }
-// inline: optional rows of buttons under the message (week/month pickers).
+// inline: optional rows of buttons under the message (week/month/settings screens);
+// without it the message carries the bottom keyboard (KEYBOARD).
 const send = (env, chatId, text, inline) =>
   tg(env, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true, reply_markup: inline ? { inline_keyboard: inline } : KEYBOARD });
+// Telegram refuses texts over 4,096 characters: send them in parts (buttons on the last).
+async function sendAll(env, chatId, text, inline) {
+  const parts = [];
+  let t = String(text || " ");
+  while (t.length > 4000) {
+    let cut = t.lastIndexOf("\n", 4000);
+    if (cut < 1000) cut = 4000;
+    parts.push(t.slice(0, cut)); t = t.slice(cut).replace(/^\n+/, "");
+  }
+  parts.push(t);
+  const ids = [];
+  for (let i = 0; i < parts.length; i++) {
+    const last = i === parts.length - 1;
+    const r = await send(env, chatId, parts[i], last ? inline : undefined);
+    if (!r.ok) return { ok: false, ids, error: r.description };
+    ids.push(r.result.message_id);
+  }
+  return { ok: true, ids, last: ids.at(-1) };
+}
+// Deletes run side by side, not one after another.
+const delAll = (env, chatId, ids) => Promise.all([...new Set(ids)].filter(Boolean).map((id) => del(env, chatId, id)));
+
+// The bottom keyboard belongs to the bot's last plain message: if that message is
+// deleted, Telegram hides the keyboard. So it stays until a new plain message replaces it.
+// Returns the state's message list after a reply was sent.
+function cleanUp(st, oldTrash, sent, inline) {
+  const keep = inline ? (st.kbMsg && oldTrash.includes(st.kbMsg) ? st.kbMsg : null) : null;
+  if (!inline) st.kbMsg = sent.last;
+  // An inline screen with no known keyboard message: delete nothing this time.
+  const remove = inline && !keep ? [] : oldTrash.filter((id) => id !== keep);
+  st.trash = [...(inline && !keep ? oldTrash : keep ? [keep] : []), ...sent.ids];
+  return remove;
+}
 const del = (env, chatId, id) => tg(env, "deleteMessage", { chat_id: chatId, message_id: id }); // fails quietly after 48 h
 
 // No command list is registered with Telegram, so the chat has no "Menu" button:
@@ -81,8 +115,12 @@ async function processMessage(env, msg) {
     if (text) { res = await handle(text, st, deps); notices.push(...res.notices); }
     if (isPdf) {
       let rateCon = { loadNo: null, rate: null };
-      if ((doc.file_size || 0) <= 20e6) {
-        await env.STATE.put("pdfwork", chat); // cleared when done; see poll()
+      const mark = `${chat}:${msg.message_id}`;
+      const prev = await env.STATE.get("pdfwork");
+      const retry = prev && prev.split("|")[0] === mark; // the last try at this PDF was cut off
+      if (retry) await env.STATE.delete("pdfwork");
+      else if ((doc.file_size || 0) <= 20e6) {
+        await env.STATE.put("pdfwork", mark + "|" + Date.now()); // cleared when done; see checkStuckPdf()
         try {
           const f = await tg(env, "getFile", { file_id: doc.file_id });
           if (f.ok) {
@@ -96,12 +134,16 @@ async function processMessage(env, msg) {
       notices.push(...res.notices);
     }
     if (!res) res = { state: st, reply: "I can read load messages (text) and rate confirmation PDFs. Forward one of those, or tap a button below." };
-    // Keep the chat clean: only the bot's latest message stays.
-    for (const id of oldTrash) await del(env, chat, id);
-    await del(env, chat, msg.message_id);
-    const sent = await send(env, chat, [...notices, res.reply].join("\n\n— — —\n\n"), res.inline);
-    if (sent.ok) res.state.trash.push(sent.result.message_id);
-    await env.STATE.put("state", JSON.stringify(res.state));
+    // Reply first; then keep the chat clean (old bot messages and the user's own go).
+    const sent = await sendAll(env, chat, [...notices, res.reply].join("\n\n— — —\n\n"), res.inline);
+    if (!sent.ok) {
+      res.state.trash = [...oldTrash, ...sent.ids];
+      await env.STATE.put("state", JSON.stringify(res.state));
+      await send(env, chat, "Bot error: Telegram refused the reply (" + (sent.error || "unknown") + ").");
+      return;
+    }
+    const remove = cleanUp(res.state, oldTrash, sent, res.inline);
+    await Promise.all([env.STATE.put("state", JSON.stringify(res.state)), delAll(env, chat, [...remove, msg.message_id])]);
   } catch (e) {
     await send(env, chat, "Bot error: " + (e && e.message ? e.message : String(e)));
   }
@@ -111,20 +153,33 @@ async function processMessage(env, msg) {
 async function processCallback(env, q) {
   if (!q || !q.message) return;
   const chat = String(q.message.chat.id);
-  const owner = env.ALLOWED_CHAT_ID ? String(env.ALLOWED_CHAT_ID) : await env.STATE.get("owner");
-  await tg(env, "answerCallbackQuery", { callback_query_id: q.id });
-  if (chat !== owner) return;
+  const answered = tg(env, "answerCallbackQuery", { callback_query_id: q.id }); // stops the spinner; runs alongside
+  const [owner, raw] = await Promise.all([
+    env.ALLOWED_CHAT_ID ? String(env.ALLOWED_CHAT_ID) : env.STATE.get("owner"),
+    env.STATE.get("state"),
+  ]);
+  if (chat !== owner) { await answered; return; }
   try {
-    const raw = await env.STATE.get("state");
     const res = handleCallback(q.data || "", raw ? JSON.parse(raw) : null);
     const st = res.state;
-    const body = { chat_id: chat, message_id: q.message.message_id, text: res.reply, disable_web_page_preview: true };
-    if (res.inline) body.reply_markup = { inline_keyboard: res.inline };
-    const r = await tg(env, "editMessageText", body);
-    if (!r.ok && !/not modified/i.test(r.description || "")) {
-      const sent = await send(env, chat, res.reply, res.inline);
-      if (sent.ok) st.trash.push(sent.result.message_id);
+    const here = q.message.message_id;
+    if (res.fresh) {
+      // ◀ Back / ✖ Close: a new plain message brings the bottom keyboard back.
+      const sent = await sendAll(env, chat, res.reply);
+      if (sent.ok) {
+        const old = st.trash.includes(here) ? st.trash : [...st.trash, here];
+        await delAll(env, chat, cleanUp(st, old, sent, null));
+      }
+    } else {
+      const body = { chat_id: chat, message_id: here, text: res.reply, disable_web_page_preview: true };
+      if (res.inline) body.reply_markup = { inline_keyboard: res.inline };
+      const r = await tg(env, "editMessageText", body);
+      if (!r.ok && !/not modified/i.test(r.description || "")) {
+        const sent = await sendAll(env, chat, res.reply, res.inline);
+        if (sent.ok) st.trash.push(...sent.ids);
+      }
     }
+    await answered;
     // Save only if something changed (settings taps); browsing weeks/months writes nothing.
     const out = JSON.stringify(st);
     if (out !== raw) await env.STATE.put("state", out);
@@ -141,19 +196,45 @@ async function noteProblem(env, err) {
   await env.STATE.put("lastpoll", JSON.stringify({ at: new Date().toISOString(), err: String(err) }));
 }
 
-// Polling: the Worker asks Telegram for new messages (runs every minute by cron,
-// and long-polls for most of that minute so replies come within seconds).
+// A PDF that was being read when its run was cut off (older than 2 minutes).
+async function checkStuckPdf(env) {
+  const stuck = await env.STATE.get("pdfwork");
+  if (!stuck) return;
+  const [mark, at] = stuck.split("|");
+  if (at && Date.now() - Number(at) < 120e3) return;
+  await env.STATE.delete("pdfwork");
+  await send(env, mark.split(":")[0], "I couldn't finish reading that PDF. Reply with the rate (just a number).");
+}
+
+const WEBHOOK = (env, origin) => ({
+  url: origin + "/webhook", secret_token: env.WEBHOOK_SECRET,
+  allowed_updates: ["message", "callback_query"],
+  max_connections: 1, // one update at a time, so two messages never edit the data at once
+});
+// Instant delivery: Telegram sends each message to the Worker the moment it arrives.
+// Checked every minute; true when the webhook is in place and working.
+async function ensureWebhook(env) {
+  if (!env.WEBHOOK_SECRET || !env.PUBLIC_URL) return false;
+  const origin = env.PUBLIC_URL.replace(/\/+$/, "");
+  const info = (await tg(env, "getWebhookInfo")).result || {};
+  if (info.url === origin + "/webhook") {
+    // Telegram can't reach the Worker and messages are piling up: fall back to polling for now.
+    const failing = info.last_error_date && Date.now() / 1000 - info.last_error_date < 600 && info.pending_update_count > 0;
+    if (!failing) return true;
+    await noteProblem(env, "webhook: " + info.last_error_message);
+    await tg(env, "deleteWebhook", {});
+    return false;
+  }
+  if (info.last_error_date && Date.now() / 1000 - info.last_error_date < 600) return false; // just fell back
+  const r = await tg(env, "setWebhook", WEBHOOK(env, origin));
+  if (!r.ok) { await noteProblem(env, "setWebhook: " + r.description); return false; }
+  return true;
+}
+
+// Polling (backup when the webhook can't be used): the Worker asks Telegram for new
+// messages (every minute by cron, long-polling for most of that minute).
 async function poll(env, budgetMs) {
   const end = Date.now() + budgetMs;
-  if ((await env.STATE.get("cmds")) !== "none") {
-    if (await removeMenu(env)) await env.STATE.put("cmds", "none");
-  }
-  // A PDF that was being read when the last run was cut off.
-  const stuck = await env.STATE.get("pdfwork");
-  if (stuck) {
-    await env.STATE.delete("pdfwork");
-    await send(env, stuck, "I couldn't finish reading that PDF. Reply with the rate (just a number).");
-  }
   let offset = parseInt((await env.STATE.get("offset")) || "0", 10);
   while (Date.now() < end - 5000) {
     const wait = Math.max(1, Math.min(20, Math.floor((end - Date.now() - 5000) / 1000)));
@@ -166,12 +247,20 @@ async function poll(env, budgetMs) {
       else await processMessage(env, u.message);
     }
   }
+  // Tell Telegram the last ones were handled, so the next run doesn't get them again.
+  await tg(env, "getUpdates", { offset, timeout: 0, limit: 1 });
 }
 
 export default {
   async scheduled(event, env, ctx) {
     try {
-      if (env.BOT_TOKEN && env.STATE) await poll(env, 55000);
+      if (!env.BOT_TOKEN || !env.STATE) return;
+      if ((await env.STATE.get("cmds")) !== "none") {
+        if (await removeMenu(env)) await env.STATE.put("cmds", "none");
+      }
+      await checkStuckPdf(env);
+      if (await ensureWebhook(env)) return; // messages arrive by webhook: nothing to poll
+      await poll(env, 55000);
     } catch (e) {
       if (env.STATE) await noteProblem(env, "crash: " + String(e && e.stack || e)).catch(() => {});
     }
@@ -182,7 +271,7 @@ export default {
     if (req.method === "GET" && url.pathname === "/setup") {
       if (!env.BOT_TOKEN || !env.WEBHOOK_SECRET) return new Response("Add BOT_TOKEN and WEBHOOK_SECRET as secrets first.", { status: 400 });
       await removeMenu(env);
-      const r = await tg(env, "setWebhook", { url: url.origin + "/webhook", secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query"] });
+      const r = await tg(env, "setWebhook", WEBHOOK(env, url.origin));
       return new Response(r.ok ? "Telegram is connected. Send your bot a message." : "Telegram said: " + r.description + "\n\nNo problem: the bot also checks for messages by itself every minute.");
     }
     if (req.method !== "POST" || url.pathname !== "/webhook") return new Response("ok");
