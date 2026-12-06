@@ -1,6 +1,6 @@
 // Same math as the web calculator (index.html). One place for money rules.
 export const DEFAULT_SETTINGS = {
-  mpg: 8.5, fuel: 4.3, share: 12, rate: 0.09, dep: 250, cap: 2500, paid: 0, home: "",
+  mpg: 8.5, fuel: 4.3, share: 12, rate: 0.09, dep: 250, cap: 2500, paid: 0, home: "", tz: "America/New_York",
   fixed: [
     ["Insurance", 350, 1], ["IFTA", 30, 0], ["ELD logbook", 30, 0], ["Prepass", 5, 0],
     ["Samsara", 5, 0], ["HOS monitoring", 25, 0], ["Trailer rental", 300, 1],

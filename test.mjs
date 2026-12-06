@@ -49,7 +49,8 @@ r = await handle(SAMPLE, r.state);
 assert.match(r.reply, /already in this week/);
 
 r = await handle("2400", r.state);
-assert.match(r.reply, /NET -\$666\.42/); // 2400-288-78.30-440.12-250-2010
+assert.match(r.reply, /net -\$666\.42/);
+assert.equal(r.keep, true); // 2400-288-78.30-440.12-250-2010
 assert.equal(r.state.pending, null);
 
 r = await handle("/days 3", r.state);
@@ -81,5 +82,26 @@ r = await handle(noMiles, newState());
 assert.equal(r.state.pending, "miles");
 r = await handle("870", r.state);
 assert.equal(r.state.pending, "rate");
+
+// buttons + Monday rule + automatic rollover
+import { BTN } from "./src/bot.js";
+const tue = new Date("2026-12-08T15:00:00Z"), mon = new Date("2026-12-14T15:00:00Z"), wed = new Date("2026-12-16T15:00:00Z");
+st = newState();
+r = await handle(SAMPLE, st, { now: tue });
+assert.equal(r.state.week.start, "2026-12-07");
+r = await handle("2400", r.state, { now: tue });
+r = await handle(BTN.profit, r.state, { now: tue });
+assert.match(r.reply, /This week \(Dec 7 – Dec 13\)/);
+assert.equal(r.keep, false); assert.equal(r.cleanInput, true);
+r = await handle(BTN.week, r.state, { now: mon });           // Monday: rollover, show last week
+assert.equal(r.notices.length, 1);
+assert.match(r.reply, /Last week \(Dec 7 – Dec 13\)/);
+assert.match(r.reply, /T01770893/);
+assert.equal(r.state.settings.paid, 250);
+r = await handle(BTN.gpm, r.state, { now: wed });
+assert.match(r.reply, /This week \(Dec 14 – Dec 20\)/);
+assert.equal(r.notices.length, 0);
+r = await handle(SAMPLE, r.state, { now: wed });              // forwarded load: kept, not cleaned
+assert.equal(r.cleanInput, false);
 
 console.log("all tests passed");

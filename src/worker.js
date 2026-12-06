@@ -1,4 +1,4 @@
-import { handle, normalize } from "./bot.js";
+import { handle, normalize, KEYBOARD } from "./bot.js";
 import { zipMiles } from "./ors.js";
 
 async function tg(env, method, body) {
@@ -9,7 +9,14 @@ async function tg(env, method, body) {
   });
   return r.json().catch(() => ({ ok: false, description: "HTTP " + r.status }));
 }
-const send = (env, chatId, text) => tg(env, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true });
+const send = (env, chatId, text) => tg(env, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true, reply_markup: KEYBOARD });
+const del = (env, chatId, id) => tg(env, "deleteMessage", { chat_id: chatId, message_id: id }); // fails quietly after 48 h
+
+const COMMANDS = [
+  ["week", "This week (last week on Mondays)"], ["days", "Days worked: /days 3"], ["deposit", "Deposit on/off this week"],
+  ["rate", "Set rate of last load"], ["miles", "Set miles of last load"], ["remove", "Remove load N"],
+  ["newweek", "Close the week now"], ["history", "Past weeks"], ["set", "Change a setting"], ["fixed", "Fixed costs"], ["help", "How to use"],
+];
 
 // GET /status: what is set up and what Telegram last reported. Shows no secret values.
 async function status(env, origin) {
@@ -66,11 +73,18 @@ async function processMessage(env, msg) {
     return;
   }
   try {
-    const raw = await env.STATE.get("state", "json");
+    const st = normalize(await env.STATE.get("state", "json"));
+    const oldTrash = st.trash;
+    st.trash = [];
     const deps = { zipMiles: env.ORS_KEY ? (a, b) => zipMiles(env.ORS_KEY, a, b) : null };
-    const { state, reply } = await handle(text, normalize(raw), deps);
-    await env.STATE.put("state", JSON.stringify(state));
-    await send(env, chat, reply);
+    const res = await handle(text, st, deps);
+    // Clean up: earlier temporary bot messages, and this tap/command/number.
+    for (const id of oldTrash) await del(env, chat, id);
+    if (res.cleanInput) await del(env, chat, msg.message_id);
+    for (const n of res.notices) await send(env, chat, n);
+    const sent = await send(env, chat, res.reply);
+    if (!res.keep && sent.ok) res.state.trash.push(sent.result.message_id);
+    await env.STATE.put("state", JSON.stringify(res.state));
   } catch (e) {
     await send(env, chat, "Bot error: " + (e && e.message ? e.message : String(e)));
   }
@@ -80,6 +94,10 @@ async function processMessage(env, msg) {
 // and long-polls for most of that minute so replies come within seconds).
 async function poll(env, budgetMs) {
   const end = Date.now() + budgetMs;
+  if ((await env.STATE.get("cmds")) !== "v1") {
+    const r = await tg(env, "setMyCommands", { commands: COMMANDS.map(([command, description]) => ({ command, description })) });
+    if (r.ok) await env.STATE.put("cmds", "v1");
+  }
   let offset = parseInt((await env.STATE.get("offset")) || "0", 10);
   while (Date.now() < end - 5000) {
     const wait = Math.max(1, Math.min(20, Math.floor((end - Date.now() - 5000) / 1000)));
