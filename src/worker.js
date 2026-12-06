@@ -46,7 +46,7 @@ async function status(env, origin) {
       } else L.push("Last Telegram error: none");
     }
   }
-  if (env.STATE && typeof env.STATE.get === "function") L.push("Last check: " + ((await env.STATE.get("lastpoll")) || "none yet"));
+  if (env.STATE && typeof env.STATE.get === "function") L.push("Last problem checking Telegram: " + ((await env.STATE.get("lastpoll")) || "none"));
   return new Response(L.join("\n"), { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 }
 
@@ -56,10 +56,6 @@ async function processMessage(env, msg) {
   const chat = String(msg.chat.id);
   // Forwarded loads may come as a photo/file with the text in its caption.
   const text = typeof msg.text === "string" ? msg.text : typeof msg.caption === "string" ? msg.caption : null;
-  if (env.STATE && typeof env.STATE.put === "function") {
-    // Diagnostics only: which kind of message arrived (no content stored).
-    await env.STATE.put("lastmsg", JSON.stringify({ at: new Date().toISOString(), keys: Object.keys(msg).filter((k) => !["chat", "from"].includes(k)), len: text ? text.length : 0 }));
-  }
   if (!env.STATE || typeof env.STATE.get !== "function") {
     await send(env, chat, "Bot error: storage STATE is not connected.");
     return;
@@ -119,7 +115,8 @@ async function processCallback(env, q) {
   await tg(env, "answerCallbackQuery", { callback_query_id: q.id });
   if (chat !== owner) return;
   try {
-    const res = handleCallback(q.data || "", await env.STATE.get("state", "json"));
+    const raw = await env.STATE.get("state");
+    const res = handleCallback(q.data || "", raw ? JSON.parse(raw) : null);
     const st = res.state;
     const body = { chat_id: chat, message_id: q.message.message_id, text: res.reply, disable_web_page_preview: true };
     if (res.inline) body.reply_markup = { inline_keyboard: res.inline };
@@ -128,10 +125,20 @@ async function processCallback(env, q) {
       const sent = await send(env, chat, res.reply, res.inline);
       if (sent.ok) st.trash.push(sent.result.message_id);
     }
-    await env.STATE.put("state", JSON.stringify(st)); // settings taps change it
+    // Save only if something changed (settings taps); browsing weeks/months writes nothing.
+    const out = JSON.stringify(st);
+    if (out !== raw) await env.STATE.put("state", out);
   } catch (e) {
     await send(env, chat, "Bot error: " + (e && e.message ? e.message : String(e)));
   }
+}
+
+// The free plan allows 1,000 storage writes a day, so nothing is written while the
+// bot is idle. A polling problem is noted at most once an hour (for /status).
+async function noteProblem(env, err) {
+  const prev = JSON.parse((await env.STATE.get("lastpoll")) || "null");
+  if (prev && prev.err === String(err) && Date.now() - Date.parse(prev.at) < 3600e3) return;
+  await env.STATE.put("lastpoll", JSON.stringify({ at: new Date().toISOString(), err: String(err) }));
 }
 
 // Polling: the Worker asks Telegram for new messages (runs every minute by cron,
@@ -151,8 +158,7 @@ async function poll(env, budgetMs) {
   while (Date.now() < end - 5000) {
     const wait = Math.max(1, Math.min(20, Math.floor((end - Date.now() - 5000) / 1000)));
     const r = await tg(env, "getUpdates", { offset, timeout: wait, allowed_updates: ["message", "callback_query"] });
-    await env.STATE.put("lastpoll", JSON.stringify({ at: new Date().toISOString(), ok: r.ok, n: r.ok ? r.result.length : 0, err: r.ok ? null : r.description }));
-    if (!r.ok) break; // e.g. a webhook is set: then Telegram pushes instead
+    if (!r.ok) { await noteProblem(env, r.description); break; } // e.g. a webhook is set: then Telegram pushes instead
     for (const u of r.result) {
       offset = u.update_id + 1;
       await env.STATE.put("offset", String(offset));
@@ -167,7 +173,7 @@ export default {
     try {
       if (env.BOT_TOKEN && env.STATE) await poll(env, 55000);
     } catch (e) {
-      if (env.STATE) await env.STATE.put("lastpoll", JSON.stringify({ at: new Date().toISOString(), crash: String(e && e.stack || e) }));
+      if (env.STATE) await noteProblem(env, "crash: " + String(e && e.stack || e)).catch(() => {});
     }
   },
   async fetch(req, env) {

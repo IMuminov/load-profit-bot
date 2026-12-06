@@ -48,3 +48,10 @@ commands (`/help` lists them) still work for anyone who wants them.
 ## Dev
 
 `npm test` runs the parser and calculation tests (no network).
+
+## Free-plan limits
+
+Cloudflare's free plan allows 1,000 storage (KV) writes a day (reset 00:00 UTC).
+The bot writes nothing while idle; a message costs 2 writes (position in the
+Telegram queue + your data), a Settings tap 2, browsing weeks/months 1, a PDF
+2 more. That leaves room for roughly 500 messages a day.
