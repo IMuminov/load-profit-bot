@@ -34,6 +34,7 @@ async function status(env, origin) {
       } else L.push("Last Telegram error: none");
     }
   }
+  if (env.STATE && typeof env.STATE.get === "function") L.push("Last check: " + ((await env.STATE.get("lastpoll")) || "none yet"));
   return new Response(L.join("\n"), { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 }
 
@@ -73,6 +74,7 @@ async function poll(env, budgetMs) {
   while (Date.now() < end - 5000) {
     const wait = Math.max(1, Math.min(20, Math.floor((end - Date.now() - 5000) / 1000)));
     const r = await tg(env, "getUpdates", { offset, timeout: wait, allowed_updates: ["message"] });
+    await env.STATE.put("lastpoll", JSON.stringify({ at: new Date().toISOString(), ok: r.ok, n: r.ok ? r.result.length : 0, err: r.ok ? null : r.description }));
     if (!r.ok) break; // e.g. a webhook is set: then Telegram pushes instead
     for (const u of r.result) {
       offset = u.update_id + 1;
@@ -84,7 +86,11 @@ async function poll(env, budgetMs) {
 
 export default {
   async scheduled(event, env, ctx) {
-    if (env.BOT_TOKEN && env.STATE) await poll(env, 55000);
+    try {
+      if (env.BOT_TOKEN && env.STATE) await poll(env, 55000);
+    } catch (e) {
+      if (env.STATE) await env.STATE.put("lastpoll", JSON.stringify({ at: new Date().toISOString(), crash: String(e && e.stack || e) }));
+    }
   },
   async fetch(req, env) {
     const url = new URL(req.url);
