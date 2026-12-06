@@ -183,4 +183,56 @@ assert.equal(rr.state.pending, null);
   assert.ok(Math.abs(fx(nov) - wk.fixed / 7) < 0.01 && Math.abs(fx(dec) - wk.fixed * 6 / 7) < 0.01);
 }
 
+// Settings: all by buttons; a value can be typed after "✏️ Type"
+{
+  let q = await handle(BTN.settings, newState(), SUN);
+  assert.match(q.reply, /SETTINGS/);
+  const cbs = q.inline.map((x) => x[0].callback_data);
+  assert.ok(cbs.includes("F") && cbs.includes("s:mpg") && cbs.includes("s:fuel"));
+  let c = handleCallback("a:mpg:0.5", q.state, SUN);
+  assert.equal(c.state.settings.mpg, 9);
+  c = handleCallback("a:mpg:-0.1", c.state, SUN);
+  assert.equal(c.state.settings.mpg, 8.9);
+  c = handleCallback("t:fuel", c.state, SUN);
+  assert.equal(c.state.pendingSet, "fuel");
+  q = await handle("$3.89", c.state, SUN);
+  assert.equal(q.state.settings.fuel, 3.89);
+  assert.match(q.reply, /Saved/);
+  assert.equal(q.state.pendingSet, null);
+  c = handleCallback("t:share", q.state, SUN);
+  q = await handle("abc", c.state, SUN);                 // not a number: asks again
+  assert.equal(q.state.pendingSet, "share");
+  q = await handle(BTN.profit, q.state, SUN);             // a button cancels the request
+  assert.equal(q.state.pendingSet, null);
+  c = handleCallback("t:mpg", q.state, SUN);
+  q = await handle(SAMPLE, c.state, SUN);                 // a forwarded load is still a load
+  assert.match(q.reply, /870 mi/);
+  // fixed costs
+  c = handleCallback("F", q.state, SUN);
+  assert.match(c.reply, /FIXED COSTS/);
+  c = handleCallback("fd:0:50", c.state, SUN);            // Insurance 350 -> 400
+  assert.equal(c.state.settings.fixed[0][1], 400);
+  c = handleCallback("fp:0", c.state, SUN);
+  assert.equal(c.state.settings.fixed[0][2], 0);
+  c = handleCallback("ft:1", c.state, SUN);
+  q = await handle("45", c.state, SUN);
+  assert.equal(q.state.settings.fixed[1][1], 45);
+  c = handleCallback("fa", q.state, SUN);
+  q = await handle("Parking 40", c.state, SUN);
+  assert.deepEqual(q.state.settings.fixed.at(-1), ["Parking", 40, 0]);
+  const n = q.state.settings.fixed.length;
+  c = handleCallback("fr:" + (n - 1), q.state, SUN);
+  assert.match(c.reply, /Remove Parking/);
+  assert.equal(c.state.settings.fixed.length, n);
+  c = handleCallback("fR:" + (n - 1), c.state, SUN);
+  assert.equal(c.state.settings.fixed.length, n - 1);
+  c = handleCallback("wb", c.state, SUN);
+  assert.equal(c.state.settings.weekby, "delivery");
+  c = handleCallback("t:home", c.state, SUN);
+  q = await handle("60601", c.state, SUN);
+  assert.equal(q.state.settings.home, "60601");
+  // week/month buttons unaffected
+  assert.equal(handleCallback("m:2026-12", q.state, SUN).reply.split("\n")[0], "December 2026");
+}
+
 console.log("all tests passed");

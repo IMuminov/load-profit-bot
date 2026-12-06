@@ -15,11 +15,13 @@ const send = (env, chatId, text, inline) =>
   tg(env, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true, reply_markup: inline ? { inline_keyboard: inline } : KEYBOARD });
 const del = (env, chatId, id) => tg(env, "deleteMessage", { chat_id: chatId, message_id: id }); // fails quietly after 48 h
 
-const COMMANDS = [
-  ["week", "This week (last week on Mondays)"], ["days", "Days worked: /days 3"], ["deposit", "Deposit on/off this week"],
-  ["rate", "Set rate of last load"], ["miles", "Set miles of last load"], ["remove", "Remove load N"], ["lastweek", "Last week"],
-  ["clearweek", "Remove all loads this week"], ["undo", "Undo /clearweek"], ["history", "Past weeks"], ["set", "Change a setting"], ["fixed", "Fixed costs"], ["help", "How to use"],
-];
+// No command list is registered with Telegram, so the chat has no "Menu" button:
+// everything is done with the buttons. (Typed commands still work.)
+async function removeMenu(env) {
+  const a = await tg(env, "deleteMyCommands", {});
+  const b = await tg(env, "setChatMenuButton", { menu_button: { type: "default" } });
+  return a.ok && b.ok;
+}
 
 // GET /status: what is set up and what Telegram last reported. Shows no secret values.
 async function status(env, origin) {
@@ -118,14 +120,15 @@ async function processCallback(env, q) {
   if (chat !== owner) return;
   try {
     const res = handleCallback(q.data || "", await env.STATE.get("state", "json"));
+    const st = res.state;
     const body = { chat_id: chat, message_id: q.message.message_id, text: res.reply, disable_web_page_preview: true };
     if (res.inline) body.reply_markup = { inline_keyboard: res.inline };
     const r = await tg(env, "editMessageText", body);
     if (!r.ok && !/not modified/i.test(r.description || "")) {
       const sent = await send(env, chat, res.reply, res.inline);
-      const st = normalize(await env.STATE.get("state", "json"));
-      if (sent.ok) { st.trash.push(sent.result.message_id); await env.STATE.put("state", JSON.stringify(st)); }
+      if (sent.ok) st.trash.push(sent.result.message_id);
     }
+    await env.STATE.put("state", JSON.stringify(st)); // settings taps change it
   } catch (e) {
     await send(env, chat, "Bot error: " + (e && e.message ? e.message : String(e)));
   }
@@ -135,9 +138,8 @@ async function processCallback(env, q) {
 // and long-polls for most of that minute so replies come within seconds).
 async function poll(env, budgetMs) {
   const end = Date.now() + budgetMs;
-  if ((await env.STATE.get("cmds")) !== "v2") {
-    const r = await tg(env, "setMyCommands", { commands: COMMANDS.map(([command, description]) => ({ command, description })) });
-    if (r.ok) await env.STATE.put("cmds", "v2");
+  if ((await env.STATE.get("cmds")) !== "none") {
+    if (await removeMenu(env)) await env.STATE.put("cmds", "none");
   }
   // A PDF that was being read when the last run was cut off.
   const stuck = await env.STATE.get("pdfwork");
@@ -173,6 +175,7 @@ export default {
     if (req.method === "GET" && url.pathname === "/status") return status(env, url.origin);
     if (req.method === "GET" && url.pathname === "/setup") {
       if (!env.BOT_TOKEN || !env.WEBHOOK_SECRET) return new Response("Add BOT_TOKEN and WEBHOOK_SECRET as secrets first.", { status: 400 });
+      await removeMenu(env);
       const r = await tg(env, "setWebhook", { url: url.origin + "/webhook", secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query"] });
       return new Response(r.ok ? "Telegram is connected. Send your bot a message." : "Telegram said: " + r.description + "\n\nNo problem: the bot also checks for messages by itself every minute.");
     }

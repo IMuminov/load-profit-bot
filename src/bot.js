@@ -2,11 +2,11 @@ import { DEFAULT_SETTINGS, calcWeek } from "./calc.js";
 import { parseLoad } from "./parse.js";
 
 // Reply-keyboard buttons (always shown under the text box).
-export const BTN = { week: "📊 Week", profit: "💰 Profit", month: "🗓 Month", totals: "📈 Totals" };
+export const BTN = { week: "📊 Week", profit: "💰 Profit", month: "🗓 Month", totals: "📈 Totals", settings: "⚙️ Settings" };
 // Buttons from the earlier 4-button keyboard still work (they show Profit).
 const OLD_BTNS = ["🛣 Gross per mile", "🧾 Costs"];
 export const KEYBOARD = {
-  keyboard: [[BTN.week, BTN.profit], [BTN.month, BTN.totals]],
+  keyboard: [[BTN.week, BTN.profit], [BTN.month, BTN.totals], [BTN.settings]],
   resize_keyboard: true,
   is_persistent: true,
   input_field_placeholder: "Forward a load…",
@@ -16,7 +16,7 @@ export const KEYBOARD = {
 // settings.paid = security deposit already paid before these weeks.
 export const freshWeek = (start) => ({ start, loads: [], days: 7, depositOn: true });
 export function newState() {
-  return { settings: structuredClone(DEFAULT_SETTINGS), weeks: {}, lastWeek: null, lastLoad: null, pending: null, lastZip: null, trash: [], seen: [], undo: null, pendingRates: {} };
+  return { settings: structuredClone(DEFAULT_SETTINGS), weeks: {}, lastWeek: null, lastLoad: null, pending: null, lastZip: null, trash: [], seen: [], undo: null, pendingRates: {}, pendingSet: null };
 }
 export function normalize(s) {
   s = s || newState();
@@ -31,6 +31,7 @@ export function normalize(s) {
   if (s.lastLoad === undefined) s.lastLoad = null;
   if (s.undo === undefined) s.undo = null;
   s.pendingRates ||= {};
+  if (s.pendingSet === undefined) s.pendingSet = null;
   return s;
 }
 
@@ -180,8 +181,10 @@ function pruneWeeks(state) {
 
 const HELP = `Forward a load message and I add it to the week of its pickup date, then reply with the rate as a plain number.
 
-Buttons: 📊 Week (loads; pick a week when there are several), 💰 Profit (this week's totals), 🗓 Month, 📈 Totals (everything so far). On Mondays Week/Profit show last week.
+Buttons: 📊 Week (loads; pick a week when there are several), 💰 Profit (this week's totals), 🗓 Month, 📈 Totals (everything so far), ⚙️ Settings (fixed costs, MPG, fuel price and the rest). On Mondays Week/Profit show last week.
 Weeks run Monday–Sunday.
+
+Typed commands still work:
 
 /clearweek – remove every load from this week (/clearweek last = last week)
 /undo – bring back what /clearweek removed
@@ -214,7 +217,17 @@ export async function handle(textIn, state, deps = {}) {
   const out = (reply, keep = false, cleanInput = true) => ({ state, reply, keep, notices, cleanInput });
   const ensure = (start) => (state.weeks[start] ||= freshWeek(start));
 
+  // A value the Settings screen asked to be typed (only a short one-line answer;
+  // anything else, e.g. a forwarded load, is handled as usual).
+  const ps = state.pendingSet;
+  state.pendingSet = null;
+  if (ps && !text.startsWith("/") && !Object.values(BTN).includes(text) && !text.includes("\n") && text.length <= 40) {
+    const r = typedSetting(state, ps, text);
+    return { ...out(r.reply), inline: r.inline };
+  }
+
   // Buttons
+  if (text === BTN.settings) return { ...out(""), ...settingsMenu(state) };
   if (text === BTN.week) return { ...out(""), ...weekMenu(state, now) };
   if (text === BTN.month) return { ...out(""), ...monthMenu(state, now) };
   if (text === BTN.totals) return out(viewTotals(state));
@@ -499,10 +512,170 @@ export function viewTotals(state) {
   return viewAgg(`TOTALS (${weekLabel(a.first).split(" – ")[0]} – ${weekLabel(a.last).split(" – ")[1]})`, a);
 }
 
-// Inline button taps: "w:<monday>", "m:<yyyy-mm>", "W" / "M" back to the list.
+// ---- Settings (all by buttons; a value can also be typed after "✏️ Type")
+const r4 = (v) => Math.round(v * 1e4) / 1e4;
+const num = (t) => parseFloat(String(t).replace(/[$,%\s]/g, ""));
+const SETTINGS = {
+  mpg: { label: "⛽ MPG", fmt: (v) => `${v} mi/gal`, steps: [0.1, 0.5], min: 0.1 },
+  fuel: { label: "⛽ Fuel price", fmt: (v) => `${$(v)}/gal`, steps: [0.05, 0.25], min: 0 },
+  share: { label: "🏢 Company share", fmt: (v) => `${v}%`, steps: [1, 5], min: 0, max: 100 },
+  rate: { label: "🚛 Truck mileage", fmt: (v) => `${$(v)}/mi`, steps: [0.01, 0.05], min: 0 },
+  dep: { label: "🔒 Deposit per week", fmt: $, steps: [25, 100], min: 0 },
+  cap: { label: "🔒 Deposit total", fmt: $, steps: [100, 500], min: 0 },
+  paid: { label: "🔒 Deposit already paid", fmt: $, steps: [50, 250], min: 0 },
+};
+const back = (to, text = "◀ Settings") => [{ text, callback_data: to }];
+const fixedLine = (f) => `${f[0]} · ${$(f[1])}${f[2] ? " · by days" : ""}`;
+
+export function settingsMenu(state, note = "") {
+  const S = state.settings;
+  const total = S.fixed.reduce((a, f) => a + f[1], 0);
+  return {
+    reply: `${note ? note + "\n\n" : ""}⚙️ SETTINGS\nTap one to change it.`,
+    inline: [
+      [{ text: `📋 Fixed costs · ${$(total)}/week`, callback_data: "F" }],
+      ...Object.entries(SETTINGS).map(([k, d]) => [{ text: `${d.label}: ${d.fmt(S[k])}`, callback_data: "s:" + k }]),
+      [{ text: `📅 Week counted by: ${S.weekby === "delivery" ? "delivery date" : "pickup date"}`, callback_data: "wb" }],
+      [{ text: `🏠 Home zip: ${S.home || "not set"}`, callback_data: "s:home" }],
+    ],
+  };
+}
+function settingEdit(state, k, note = "") {
+  const S = state.settings, d = SETTINGS[k];
+  const head = note ? note + "\n\n" : "";
+  if (k === "home") return {
+    reply: `${head}🏠 Home zip: ${S.home || "not set"}\nUsed for deadhead miles when a load has no miles.`,
+    inline: [[{ text: "✏️ Type a zip", callback_data: "t:home" }], ...(S.home ? [[{ text: "Clear", callback_data: "hc" }]] : []), back("S")],
+  };
+  const [a, b] = d.steps;
+  return {
+    reply: `${head}${d.label}: ${d.fmt(S[k])}\nTap − / + or type a number.`,
+    inline: [
+      [-b, -a, a, b].map((x) => ({ text: (x > 0 ? "+" : "−") + Math.abs(x), callback_data: `a:${k}:${x}` })),
+      [{ text: "✏️ Type a number", callback_data: "t:" + k }],
+      back("S"),
+    ],
+  };
+}
+function fixedMenu(state, note = "") {
+  const F = state.settings.fixed;
+  const total = F.reduce((a, f) => a + f[1], 0);
+  return {
+    reply: `${note ? note + "\n\n" : ""}📋 FIXED COSTS (per week): ${$(total)}\n"by days" = counted only for days worked.\nTap one to change it.`,
+    inline: [
+      ...F.map((f, i) => [{ text: fixedLine(f), callback_data: "f:" + i }]),
+      [{ text: "➕ Add a cost", callback_data: "fa" }],
+      back("S"),
+    ],
+  };
+}
+function fixedEdit(state, i, note = "") {
+  const f = state.settings.fixed[i];
+  if (!f) return fixedMenu(state);
+  return {
+    reply: `${note ? note + "\n\n" : ""}${f[0]}: ${$(f[1])} per week\nCounted by days worked: ${f[2] ? "yes" : "no (full amount every week)"}`,
+    inline: [
+      [-50, -10, 10, 50].map((x) => ({ text: (x > 0 ? "+" : "−") + Math.abs(x), callback_data: `fd:${i}:${x}` })),
+      [{ text: "✏️ Type the amount", callback_data: "ft:" + i }],
+      [{ text: f[2] ? "By days worked: yes (tap for no)" : "By days worked: no (tap for yes)", callback_data: "fp:" + i }],
+      [{ text: "🗑 Remove", callback_data: "fr:" + i }],
+      back("F", "◀ Fixed costs"),
+    ],
+  };
+}
+function setValue(state, k, v) {
+  const d = SETTINGS[k];
+  if (!(v >= d.min) || (d.max != null && v > d.max)) return false;
+  state.settings[k] = r4(v);
+  return true;
+}
+// The answer to "✏️ Type …".
+function typedSetting(state, ps, text) {
+  const S = state.settings;
+  const again = (msg, cancel) => { state.pendingSet = ps; return { reply: msg, inline: [back(cancel, "Cancel")] }; };
+  if (ps === "home") {
+    const z = text.match(/^\d{5}$/);
+    if (!z) return again("Send a 5-digit zip, e.g. 60601.", "s:home");
+    S.home = z[0];
+    return settingEdit(state, "home", "✅ Saved.");
+  }
+  if (ps in SETTINGS) {
+    if (!setValue(state, ps, num(text))) return again(`Send just a number for ${SETTINGS[ps].label}, e.g. ${S[ps]}.`, "s:" + ps);
+    return settingEdit(state, ps, "✅ Saved.");
+  }
+  if (ps.startsWith("fx:")) {
+    const i = +ps.slice(3), v = num(text);
+    if (!S.fixed[i]) return fixedMenu(state);
+    if (!(v >= 0)) return again(`Send the weekly amount for ${S.fixed[i][0]}, e.g. 350.`, "f:" + i);
+    S.fixed[i][1] = r4(v);
+    return fixedEdit(state, i, "✅ Saved.");
+  }
+  if (ps === "fadd") {
+    const m = text.match(/^(.*\S)\s+\$?([\d,]+(?:\.\d+)?)$/);
+    if (!m) return again("Send the name and the weekly amount, e.g. Parking 40", "F");
+    const name = m[1].trim(), v = num(m[2]);
+    const i0 = S.fixed.findIndex((f) => f[0].toLowerCase() === name.toLowerCase());
+    if (i0 >= 0) S.fixed[i0][1] = v; else S.fixed.push([name, v, 0]);
+    return fixedEdit(state, i0 >= 0 ? i0 : S.fixed.length - 1, "✅ Saved.");
+  }
+  return settingsMenu(state);
+}
+function settingsCallback(state, data) {
+  const S = state.settings;
+  const [c, a, b] = data.split(":");
+  switch (c) {
+    case "S": return settingsMenu(state);
+    case "F": return fixedMenu(state);
+    case "wb": S.weekby = S.weekby === "delivery" ? "pickup" : "delivery"; return settingsMenu(state, "✅ Saved. New loads go to the week of their " + S.weekby + " date.");
+    case "hc": S.home = ""; return settingEdit(state, "home", "✅ Cleared.");
+    case "s": return a in SETTINGS || a === "home" ? settingEdit(state, a) : settingsMenu(state);
+    case "a": {
+      if (!(a in SETTINGS)) return settingsMenu(state);
+      return settingEdit(state, a, setValue(state, a, S[a] + parseFloat(b)) ? "" : "Can't go lower.");
+    }
+    case "t": {
+      if (!(a in SETTINGS) && a !== "home") return settingsMenu(state);
+      state.pendingSet = a;
+      const d = SETTINGS[a];
+      return { reply: a === "home" ? "Type your home zip (5 digits)." : `Type the new ${d.label.slice(2).trim()} (now ${d.fmt(S[a])}).`, inline: [back("s:" + a, "Cancel")] };
+    }
+    case "fa": state.pendingSet = "fadd"; return { reply: "Type the name and the weekly amount, e.g.\nParking 40", inline: [back("F", "Cancel")] };
+    case "f": return fixedEdit(state, +a);
+    case "fd": {
+      const f = S.fixed[+a];
+      if (!f) return fixedMenu(state);
+      f[1] = r4(Math.max(0, f[1] + parseFloat(b)));
+      return fixedEdit(state, +a);
+    }
+    case "ft": {
+      if (!S.fixed[+a]) return fixedMenu(state);
+      state.pendingSet = "fx:" + a;
+      return { reply: `Type the weekly amount for ${S.fixed[+a][0]} (now ${$(S.fixed[+a][1])}).`, inline: [back("f:" + a, "Cancel")] };
+    }
+    case "fp": { const f = S.fixed[+a]; if (!f) return fixedMenu(state); f[2] = f[2] ? 0 : 1; return fixedEdit(state, +a); }
+    case "fr": {
+      const f = S.fixed[+a];
+      if (!f) return fixedMenu(state);
+      return { reply: `Remove ${f[0]} (${$(f[1])}/week)?`, inline: [[{ text: "🗑 Yes, remove", callback_data: "fR:" + a }, { text: "Cancel", callback_data: "f:" + a }]] };
+    }
+    case "fR": {
+      const f = S.fixed[+a];
+      if (!f) return fixedMenu(state);
+      S.fixed.splice(+a, 1);
+      return fixedMenu(state, `Removed ${f[0]}.`);
+    }
+  }
+  return null;
+}
+
+// Inline button taps: "w:<monday>", "m:<yyyy-mm>", "W" / "M" back to the list,
+// and the Settings screens (settingsCallback). The returned state is saved.
 export function handleCallback(data, stateIn, deps = {}) {
   const state = normalize(stateIn);
   const now = deps.now || new Date();
+  state.pendingSet = null; // a tap cancels a "type a value" request; settingsCallback may set it again
+  const sc = settingsCallback(state, data);
+  if (sc) return { state, ...sc };
   if (data === "W") return { state, ...weekMenu(state, now) };
   if (data === "M") return { state, ...monthMenu(state, now) };
   if (data.startsWith("w:")) {

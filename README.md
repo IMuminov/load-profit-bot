@@ -37,8 +37,13 @@ Runs free on a Cloudflare Worker; data lives in one KV key.
 
 ## Use
 
-Forward a load, reply with the rate. `/help` lists everything:
-`/week`, `/days 3`, `/deposit off`, `/rate`, `/miles`, `/remove`, `/newweek`, `/history`, `/set`, `/fixed`.
+Forward a load, reply with the rate. Everything else is buttons:
+📊 Week, 💰 Profit, 🗓 Month, 📈 Totals, and ⚙️ Settings — fixed costs (change, add,
+remove, "by days worked" on/off), MPG, fuel price, company share, truck mileage,
+deposit, which date decides the week, home zip. Tap − / + or "✏️ Type" a value.
+
+The bot registers no command list, so Telegram shows no "Menu" button. Typed
+commands (`/help` lists them) still work for anyone who wants them.
 
 ## Dev
 
