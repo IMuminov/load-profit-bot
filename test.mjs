@@ -85,8 +85,11 @@ assert.equal(r.keep, false); assert.equal(r.cleanInput, true);
 // deposit cap runs through weeks in order: W1 off, W2 charged 250
 const s2 = structuredClone(r.state); s2.settings.paid = 2400;
 const { calcWeek: cw } = await import("./src/calc.js");
-r = await handle(BTN.costs, s2, TUE);
-assert.match(r.reply, /Deposit {2}\$100\.00/);           // only $100 left of the cap
+r = await handle(BTN.profit, s2, TUE);
+assert.match(r.reply, /Deposit  -\$100\.00/);
+assert.match(r.reply, /NET PROFIT/);
+assert.match(r.reply, /Per mile: gross/);
+assert.doesNotMatch(r.reply, /T3/);           // only $100 left of the cap
 
 // Monday: buttons show last week, one-time "Week closed" summary
 r = await handle(BTN.week, r.state, MON);

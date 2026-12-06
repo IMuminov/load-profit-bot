@@ -2,9 +2,11 @@ import { DEFAULT_SETTINGS, calcWeek } from "./calc.js";
 import { parseLoad } from "./parse.js";
 
 // Reply-keyboard buttons (always shown under the text box).
-export const BTN = { week: "📊 Week", profit: "💰 Profit", gpm: "🛣 Gross per mile", costs: "🧾 Costs" };
+export const BTN = { week: "📊 Week", profit: "💰 Profit" };
+// Buttons from the earlier 4-button keyboard still work (they show Profit).
+const OLD_BTNS = ["🛣 Gross per mile", "🧾 Costs"];
 export const KEYBOARD = {
-  keyboard: [[BTN.week, BTN.profit], [BTN.gpm, BTN.costs]],
+  keyboard: [[BTN.week, BTN.profit]],
   resize_keyboard: true,
   is_persistent: true,
   input_field_placeholder: "Forward a load…",
@@ -102,30 +104,28 @@ function viewWeek(state, start, title) {
     `Net/day ${$(c.netPerDay)}`);
   return L.join("\n");
 }
+// Totals only: what came in, what went out, what is left, per mile and per day.
 function viewProfit(state, start, title) {
-  const c = calcFor(state, start);
-  return [`${title} (${weekLabel(start)})`, "", `NET PROFIT ${$(c.net)}`, "",
-    `Gross ${$(c.gross)}`, `Costs -${$(c.costs)}`,
-    `Net/day ${$(c.netPerDay)} (${c.days} days)`,
-    `Net/mile ${c.miles > 0 ? $(c.net / c.miles) : "–"}`].join("\n");
-}
-function viewGpm(state, start, title) {
-  const c = calcFor(state, start);
-  return [`${title} (${weekLabel(start)})`, "", `GROSS PER MILE ${perMi(c.grossPerMile)}`, "",
-    `Gross ${$(c.gross)} / ${mi(c.miles)} mi`,
-    `Cost/mile ${perMi(c.costPerMile)}`,
-    `Net/mile ${c.miles > 0 ? $(c.net / c.miles) : "–"}`,
-    `Gross/day ${$(c.grossPerDay)}`].join("\n");
-}
-function viewCosts(state, start, title) {
   const S = settingsFor(state, start), week = getWeek(state, start), c = calcWeek(S, week);
   const pm = (v) => (c.miles > 0 ? `  (${$(v / c.miles)}/mi)` : "");
-  return [`${title} (${weekLabel(start)})`, "", `TOTAL COSTS ${$(c.costs)}${pm(c.costs)}`, "",
-    `Company ${S.share}%  ${$(c.share)}${pm(c.share)}`,
-    `Truck ${$(S.rate)}/mi  ${$(c.truck)}${pm(c.truck)}`,
-    `Fuel ${c.gallons.toFixed(1)} gal  ${$(c.fuel)}${pm(c.fuel)}`,
-    `Deposit  ${$(c.deposit)}${week.depositOn ? "" : " (skipped)"}`,
-    `Fixed${c.days < 7 ? " (" + c.days + "/7 prorated)" : ""}  ${$(c.fixed)}${pm(c.fixed)}`].join("\n");
+  return [
+    `${title} (${weekLabel(start)})`,
+    `${c.loads} load(s) · ${mi(c.miles)} mi · ${c.days}/7 days`,
+    "",
+    `GROSS ${$(c.gross)}${pm(c.gross)}`,
+    "",
+    `Company ${S.share}%  -${$(c.share)}`,
+    `Truck mileage  -${$(c.truck)}`,
+    `Fuel (${c.gallons.toFixed(0)} gal)  -${$(c.fuel)}`,
+    `Fixed costs${c.days < 7 ? " (" + c.days + "/7)" : ""}  -${$(c.fixed)}`,
+    `Deposit${week.depositOn ? "" : " (skipped)"}  -${$(c.deposit)}`,
+    `Total costs  -${$(c.costs)}${pm(c.costs)}`,
+    "",
+    `NET PROFIT ${$(c.net)}`,
+    "",
+    `Per mile: gross ${perMi(c.grossPerMile)} · cost ${perMi(c.costPerMile)} · profit ${c.miles > 0 ? $(c.net / c.miles) : "–"}`,
+    `Per day: gross ${$(c.grossPerDay)} · profit ${$(c.netPerDay)}`,
+  ].join("\n");
 }
 
 // On Monday the buttons show last week (the new week has just started).
@@ -180,7 +180,7 @@ function pruneWeeks(state) {
 
 const HELP = `Forward a load message and I add it to the week of its pickup date, then reply with the rate as a plain number.
 
-Buttons: Week, Profit, Gross per mile, Costs. On Mondays they show last week.
+Buttons: 📊 Week (the loads) and 💰 Profit (totals). On Mondays they show last week.
 Weeks run Monday–Sunday.
 
 /clearweek – remove every load from this week (/clearweek last = last week)
@@ -215,7 +215,7 @@ export async function handle(textIn, state, deps = {}) {
   const ensure = (start) => (state.weeks[start] ||= freshWeek(start));
 
   // Buttons
-  const btn = { [BTN.week]: viewWeek, [BTN.profit]: viewProfit, [BTN.gpm]: viewGpm, [BTN.costs]: viewCosts }[text];
+  const btn = text === BTN.week ? viewWeek : text === BTN.profit || OLD_BTNS.includes(text) ? viewProfit : null;
   if (btn) {
     const p = pickWeek(state, now);
     return out(btn(state, p.start, p.title) + p.foot);
