@@ -1,0 +1,7 @@
+name = "load-profit-bot"
+main = "src/worker.js"
+compatibility_date = "2026-01-01"
+
+# No id: Cloudflare creates this storage space on the first deploy.
+[[kv_namespaces]]
+binding = "STATE"
