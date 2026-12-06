@@ -40,6 +40,12 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === "GET" && url.pathname === "/status") return status(env, url.origin);
+    // GET /setup: point Telegram at this Worker with its own secret. Harmless to repeat.
+    if (req.method === "GET" && url.pathname === "/setup") {
+      if (!env.BOT_TOKEN || !env.WEBHOOK_SECRET) return new Response("Add BOT_TOKEN and WEBHOOK_SECRET as secrets first.", { status: 400 });
+      const r = await tg(env, "setWebhook", { url: url.origin + "/webhook", secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message"] });
+      return new Response(r.ok ? "Telegram is connected. Send your bot a message." : "Telegram said: " + r.description);
+    }
     if (req.method !== "POST" || url.pathname !== "/webhook") return new Response("ok");
     if (req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) return new Response("no", { status: 403 });
 
