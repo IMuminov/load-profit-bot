@@ -1,4 +1,4 @@
-import { handle, normalize, KEYBOARD } from "./bot.js";
+import { handle, handleCallback, normalize, KEYBOARD } from "./bot.js";
 import { zipMiles } from "./ors.js";
 import { readRateCon } from "./ratecon.js";
 
@@ -10,7 +10,9 @@ async function tg(env, method, body) {
   });
   return r.json().catch(() => ({ ok: false, description: "HTTP " + r.status }));
 }
-const send = (env, chatId, text) => tg(env, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true, reply_markup: KEYBOARD });
+// inline: optional rows of buttons under the message (week/month pickers).
+const send = (env, chatId, text, inline) =>
+  tg(env, "sendMessage", { chat_id: chatId, text, disable_web_page_preview: true, reply_markup: inline ? { inline_keyboard: inline } : KEYBOARD });
 const del = (env, chatId, id) => tg(env, "deleteMessage", { chat_id: chatId, message_id: id }); // fails quietly after 48 h
 
 const COMMANDS = [
@@ -99,9 +101,31 @@ async function processMessage(env, msg) {
     // Keep the chat clean: only the bot's latest message stays.
     for (const id of oldTrash) await del(env, chat, id);
     await del(env, chat, msg.message_id);
-    const sent = await send(env, chat, [...notices, res.reply].join("\n\n— — —\n\n"));
+    const sent = await send(env, chat, [...notices, res.reply].join("\n\n— — —\n\n"), res.inline);
     if (sent.ok) res.state.trash.push(sent.result.message_id);
     await env.STATE.put("state", JSON.stringify(res.state));
+  } catch (e) {
+    await send(env, chat, "Bot error: " + (e && e.message ? e.message : String(e)));
+  }
+}
+
+// A tap on a week/month button under a message: show the choice in that same message.
+async function processCallback(env, q) {
+  if (!q || !q.message) return;
+  const chat = String(q.message.chat.id);
+  const owner = env.ALLOWED_CHAT_ID ? String(env.ALLOWED_CHAT_ID) : await env.STATE.get("owner");
+  await tg(env, "answerCallbackQuery", { callback_query_id: q.id });
+  if (chat !== owner) return;
+  try {
+    const res = handleCallback(q.data || "", await env.STATE.get("state", "json"));
+    const body = { chat_id: chat, message_id: q.message.message_id, text: res.reply, disable_web_page_preview: true };
+    if (res.inline) body.reply_markup = { inline_keyboard: res.inline };
+    const r = await tg(env, "editMessageText", body);
+    if (!r.ok && !/not modified/i.test(r.description || "")) {
+      const sent = await send(env, chat, res.reply, res.inline);
+      const st = normalize(await env.STATE.get("state", "json"));
+      if (sent.ok) { st.trash.push(sent.result.message_id); await env.STATE.put("state", JSON.stringify(st)); }
+    }
   } catch (e) {
     await send(env, chat, "Bot error: " + (e && e.message ? e.message : String(e)));
   }
@@ -124,13 +148,14 @@ async function poll(env, budgetMs) {
   let offset = parseInt((await env.STATE.get("offset")) || "0", 10);
   while (Date.now() < end - 5000) {
     const wait = Math.max(1, Math.min(20, Math.floor((end - Date.now() - 5000) / 1000)));
-    const r = await tg(env, "getUpdates", { offset, timeout: wait, allowed_updates: ["message"] });
+    const r = await tg(env, "getUpdates", { offset, timeout: wait, allowed_updates: ["message", "callback_query"] });
     await env.STATE.put("lastpoll", JSON.stringify({ at: new Date().toISOString(), ok: r.ok, n: r.ok ? r.result.length : 0, err: r.ok ? null : r.description }));
     if (!r.ok) break; // e.g. a webhook is set: then Telegram pushes instead
     for (const u of r.result) {
       offset = u.update_id + 1;
       await env.STATE.put("offset", String(offset));
-      await processMessage(env, u.message);
+      if (u.callback_query) await processCallback(env, u.callback_query);
+      else await processMessage(env, u.message);
     }
   }
 }
@@ -148,13 +173,14 @@ export default {
     if (req.method === "GET" && url.pathname === "/status") return status(env, url.origin);
     if (req.method === "GET" && url.pathname === "/setup") {
       if (!env.BOT_TOKEN || !env.WEBHOOK_SECRET) return new Response("Add BOT_TOKEN and WEBHOOK_SECRET as secrets first.", { status: 400 });
-      const r = await tg(env, "setWebhook", { url: url.origin + "/webhook", secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message"] });
+      const r = await tg(env, "setWebhook", { url: url.origin + "/webhook", secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message", "callback_query"] });
       return new Response(r.ok ? "Telegram is connected. Send your bot a message." : "Telegram said: " + r.description + "\n\nNo problem: the bot also checks for messages by itself every minute.");
     }
     if (req.method !== "POST" || url.pathname !== "/webhook") return new Response("ok");
     if (req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) return new Response("no", { status: 403 });
     const update = await req.json();
-    await processMessage(env, update.message);
+    if (update.callback_query) await processCallback(env, update.callback_query);
+    else await processMessage(env, update.message);
     return new Response("ok"); // always 200 so Telegram doesn't keep retrying
   },
 };

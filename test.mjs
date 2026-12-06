@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { handle, newState } from "./src/bot.js";
 import { calcWeek, DEFAULT_SETTINGS } from "./src/calc.js";
-import { BTN, parseDate, mondayOf } from "./src/bot.js";
+import { BTN, parseDate, mondayOf, handleCallback } from "./src/bot.js";
 import { parseLoad } from "./src/parse.js";
 
 const SAMPLE = `Broker: TRAFFIX
@@ -92,12 +92,27 @@ assert.match(r.reply, /Per mile: gross/);
 assert.doesNotMatch(r.reply, /T3/);           // only $100 left of the cap
 
 // Monday: buttons show last week, one-time "Week closed" summary
-r = await handle(BTN.week, r.state, MON);
+r = await handle(BTN.profit, r.state, MON);
 assert.equal(r.notices.length, 1);
 assert.match(r.reply, /Last week \(Dec 7 – Dec 13\)/);
-assert.match(r.reply, /T3/);
+// several weeks with loads: Week asks which one; a tap shows that week's loads
 r = await handle(BTN.week, r.state, MON);
 assert.equal(r.notices.length, 0);
+assert.equal(r.reply, "Which week?");
+assert.deepEqual(r.inline.map((x) => x[0].callback_data), ["w:2026-12-07", "w:2026-11-30"]);
+assert.match(r.inline[0][0].text, /^Last week · 1 load/);
+let cb = handleCallback("w:2026-12-07", r.state, MON);
+assert.match(cb.reply, /Week \(Dec 7 – Dec 13\)/);
+assert.match(cb.reply, /T3/);
+assert.equal(handleCallback("W", r.state, MON).reply, "Which week?");
+// months: Nov 30–Dec 6 week has loads dated Dec 5 and Dec 6, Dec 7 week a load on Dec 8
+r = await handle(BTN.month, r.state, MON);
+assert.match(r.reply, /December 2026/);                     // one month with loads: shown directly
+assert.match(r.reply, /3 load\(s\)/);
+// totals = sum of the weeks
+r = await handle(BTN.totals, r.state, MON);
+assert.match(r.reply, /^TOTALS \(Nov 30 – Dec 13\)/);
+assert.match(r.reply, /GROSS \$6,400\.00/);
 
 // clear this week + undo; cleared loads can be added again
 r = await handle(withLoad("T4", "12-15-2026"), r.state, MON);
@@ -153,5 +168,19 @@ assert.match(rr.reply, /saved from the PDF/);
 rr = await handle(SAMPLE, rr.state, SUN);
 assert.match(rr.reply, /\$3,500\.00/);
 assert.equal(rr.state.pending, null);
+
+// month split: a week spanning two months shares its weekly costs by days
+{
+  const { calcWeek: cwk } = await import("./src/calc.js");
+  let q = await handle(withLoad("M1", "11-30-2026"), newState(), SUN); q = await handle("1000", q.state, SUN);
+  q = await handle(withLoad("M2", "12-04-2026"), q.state, SUN); q = await handle("2000", q.state, SUN);
+  const mm = await handle(BTN.month, q.state, SUN);
+  assert.equal(mm.reply, "Which month?");
+  const nov = handleCallback("m:2026-11", q.state, SUN).reply, dec = handleCallback("m:2026-12", q.state, SUN).reply;
+  assert.match(nov, /November 2026\n1 load/); assert.match(dec, /GROSS \$2,000\.00/);
+  const wk = cwk(q.state.settings, q.state.weeks["2026-11-30"]);
+  const fx = (t) => parseFloat(t.match(/Fixed costs {2}-\$([\d,.]+)/)[1].replace(/,/g, ""));
+  assert.ok(Math.abs(fx(nov) - wk.fixed / 7) < 0.01 && Math.abs(fx(dec) - wk.fixed * 6 / 7) < 0.01);
+}
 
 console.log("all tests passed");

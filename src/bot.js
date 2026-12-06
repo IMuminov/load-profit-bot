@@ -2,11 +2,11 @@ import { DEFAULT_SETTINGS, calcWeek } from "./calc.js";
 import { parseLoad } from "./parse.js";
 
 // Reply-keyboard buttons (always shown under the text box).
-export const BTN = { week: "📊 Week", profit: "💰 Profit" };
+export const BTN = { week: "📊 Week", profit: "💰 Profit", month: "🗓 Month", totals: "📈 Totals" };
 // Buttons from the earlier 4-button keyboard still work (they show Profit).
 const OLD_BTNS = ["🛣 Gross per mile", "🧾 Costs"];
 export const KEYBOARD = {
-  keyboard: [[BTN.week, BTN.profit]],
+  keyboard: [[BTN.week, BTN.profit], [BTN.month, BTN.totals]],
   resize_keyboard: true,
   is_persistent: true,
   input_field_placeholder: "Forward a load…",
@@ -180,7 +180,7 @@ function pruneWeeks(state) {
 
 const HELP = `Forward a load message and I add it to the week of its pickup date, then reply with the rate as a plain number.
 
-Buttons: 📊 Week (the loads) and 💰 Profit (totals). On Mondays they show last week.
+Buttons: 📊 Week (loads; pick a week when there are several), 💰 Profit (this week's totals), 🗓 Month, 📈 Totals (everything so far). On Mondays Week/Profit show last week.
 Weeks run Monday–Sunday.
 
 /clearweek – remove every load from this week (/clearweek last = last week)
@@ -215,7 +215,10 @@ export async function handle(textIn, state, deps = {}) {
   const ensure = (start) => (state.weeks[start] ||= freshWeek(start));
 
   // Buttons
-  const btn = text === BTN.week ? viewWeek : text === BTN.profit || OLD_BTNS.includes(text) ? viewProfit : null;
+  if (text === BTN.week) return { ...out(""), ...weekMenu(state, now) };
+  if (text === BTN.month) return { ...out(""), ...monthMenu(state, now) };
+  if (text === BTN.totals) return out(viewTotals(state));
+  const btn = text === BTN.profit || OLD_BTNS.includes(text) ? viewProfit : null;
   if (btn) {
     const p = pickWeek(state, now);
     return out(btn(state, p.start, p.title) + p.foot);
@@ -396,4 +399,118 @@ export async function handle(textIn, state, deps = {}) {
   const ask = nextAsk(state);
   if (!ask) { const f = lastLoad(state); return out(loadLine(f.l, f.start, cur) + "\n" + weekBrief(state, f.start, cur), true, false); }
   return out(`${headLine}\n${note}${ask}`, false, false);
+}
+
+// ---- Week / Month / Totals menus
+const weeksWithLoads = (state) => Object.keys(state.weeks).filter((k) => state.weeks[k].loads.length).sort().reverse();
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const monthName = (ym) => `${MONTHS[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
+
+// One week with loads (or none): show it right away. Several: buttons to choose.
+export function weekMenu(state, now) {
+  const ks = weeksWithLoads(state);
+  if (ks.length <= 1) {
+    if (ks.length === 1) return { reply: viewWeek(state, ks[0], ks[0] === weekStart(now, state.settings.tz) ? "This week" : "Week") };
+    const p = pickWeek(state, now);
+    return { reply: viewWeek(state, p.start, p.title) + p.foot };
+  }
+  const cur = weekStart(now, state.settings.tz);
+  const rows = ks.slice(0, 12).map((k) => {
+    const c = calcFor(state, k);
+    const tag = k === cur ? "This week" : k === addDays(cur, -7) ? "Last week" : weekLabel(k);
+    return [{ text: `${tag} · ${c.loads} load(s) · ${$(c.gross)}`, callback_data: "w:" + k }];
+  });
+  return { reply: "Which week?", inline: rows };
+}
+
+// Totals for any set of weeks; with a month, loads count by their date and
+// weekly costs (fixed, deposit, days) by the share of the week's days in that month.
+function aggregate(state, ym = null) {
+  const a = { loads: 0, miles: 0, days: 0, gross: 0, share: 0, truck: 0, gallons: 0, fuel: 0, fixed: 0, deposit: 0, first: null, last: null };
+  for (const k of Object.keys(state.weeks).sort()) {
+    const w = state.weeks[k];
+    if (!w.loads.length) continue;
+    const S = settingsFor(state, k), c = calcWeek(S, w);
+    let frac = 1, inLoads = w.loads;
+    if (ym) {
+      frac = [0, 1, 2, 3, 4, 5, 6].filter((d) => addDays(k, d).slice(0, 7) === ym).length / 7;
+      inLoads = w.loads.filter((l) => (l.date || k).slice(0, 7) === ym);
+      if (!frac && !inLoads.length) continue;
+    }
+    for (const l of inLoads) {
+      const m = l.miles || 0, r = l.rate || 0;
+      a.loads++; a.miles += m; a.gross += r;
+      a.share += (r * S.share) / 100; a.truck += m * S.rate;
+      const g = S.mpg > 0 ? m / S.mpg : 0;
+      a.gallons += g; a.fuel += g * S.fuel;
+    }
+    a.fixed += c.fixed * frac; a.deposit += c.deposit * frac; a.days += c.days * frac;
+    a.first ||= k; a.last = k;
+  }
+  a.costs = a.share + a.truck + a.fuel + a.fixed + a.deposit;
+  a.net = a.gross - a.costs;
+  return a;
+}
+
+function viewAgg(title, a) {
+  const pm = (v) => (a.miles > 0 ? `  (${$(v / a.miles)}/mi)` : "");
+  const d = Math.round(a.days * 10) / 10;
+  return [
+    title,
+    `${a.loads} load(s) · ${mi(a.miles)} mi · ${d} days worked`,
+    "",
+    `GROSS ${$(a.gross)}${pm(a.gross)}`,
+    "",
+    `Company share  -${$(a.share)}`,
+    `Truck mileage  -${$(a.truck)}`,
+    `Fuel (${a.gallons.toFixed(0)} gal)  -${$(a.fuel)}`,
+    `Fixed costs  -${$(a.fixed)}`,
+    `Deposit  -${$(a.deposit)}`,
+    `Total costs  -${$(a.costs)}${pm(a.costs)}`,
+    "",
+    `NET PROFIT ${$(a.net)}`,
+    "",
+    `Per mile: gross ${a.miles > 0 ? $(a.gross / a.miles) : "–"} · cost ${a.miles > 0 ? $(a.costs / a.miles) : "–"} · profit ${a.miles > 0 ? $(a.net / a.miles) : "–"}`,
+    `Per day: gross ${a.days > 0 ? $(a.gross / a.days) : "–"} · profit ${a.days > 0 ? $(a.net / a.days) : "–"}`,
+  ].join("\n");
+}
+
+const monthsWithLoads = (state) => {
+  const set = new Set();
+  for (const k of Object.keys(state.weeks)) for (const l of state.weeks[k].loads) set.add((l.date || k).slice(0, 7));
+  return [...set].sort().reverse();
+};
+export const viewMonth = (state, ym) => viewAgg(`${monthName(ym)}`, aggregate(state, ym));
+
+export function monthMenu(state, now) {
+  const ms = monthsWithLoads(state);
+  const { y, m } = localDay(now, state.settings.tz);
+  const curM = `${y}-${String(m).padStart(2, "0")}`;
+  if (ms.length <= 1) return { reply: viewMonth(state, ms[0] || curM) };
+  return {
+    reply: "Which month?",
+    inline: ms.slice(0, 12).map((ym) => [{ text: `${monthName(ym)} · ${$(aggregate(state, ym).gross)}`, callback_data: "m:" + ym }]),
+  };
+}
+
+export function viewTotals(state) {
+  const a = aggregate(state);
+  if (!a.loads) return "TOTALS\nNo loads yet.";
+  return viewAgg(`TOTALS (${weekLabel(a.first).split(" – ")[0]} – ${weekLabel(a.last).split(" – ")[1]})`, a);
+}
+
+// Inline button taps: "w:<monday>", "m:<yyyy-mm>", "W" / "M" back to the list.
+export function handleCallback(data, stateIn, deps = {}) {
+  const state = normalize(stateIn);
+  const now = deps.now || new Date();
+  if (data === "W") return { state, ...weekMenu(state, now) };
+  if (data === "M") return { state, ...monthMenu(state, now) };
+  if (data.startsWith("w:")) {
+    const k = data.slice(2);
+    return { state, reply: viewWeek(state, k, "Week"), inline: [[{ text: "◀ Other weeks", callback_data: "W" }]] };
+  }
+  if (data.startsWith("m:")) {
+    return { state, reply: viewMonth(state, data.slice(2)), inline: [[{ text: "◀ Other months", callback_data: "M" }]] };
+  }
+  return { state, reply: "That button has expired. Tap a button below." };
 }
