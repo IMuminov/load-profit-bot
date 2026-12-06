@@ -8,3 +8,7 @@ keep_vars = true
 [[kv_namespaces]]
 binding = "STATE"
 id = "e4771b15e4af43d48f4ec67be61a2d12"
+
+# Check Telegram for new messages every minute (polling).
+[triggers]
+crons = ["* * * * *"]

@@ -16,7 +16,8 @@ async function status(env, origin) {
   const L = ["Worker is running."];
   L.push("BOT_TOKEN: " + (env.BOT_TOKEN ? "set" : "MISSING"));
   L.push("WEBHOOK_SECRET: " + (env.WEBHOOK_SECRET ? "set" : "MISSING"));
-  L.push("ALLOWED_CHAT_ID: " + (env.ALLOWED_CHAT_ID ? "set (private)" : "not set yet (bot answers anyone with their chat id)"));
+  const owner = env.ALLOWED_CHAT_ID || (env.STATE && typeof env.STATE.get === "function" ? await env.STATE.get("owner") : null);
+  L.push("Locked to owner: " + (owner ? "yes (private)" : "not yet - the first person to message the bot becomes the owner"));
   L.push("STATE storage: " + (env.STATE && typeof env.STATE.get === "function" ? "connected" : "MISSING (add a KV binding named STATE)"));
   if (env.BOT_TOKEN) {
     const me = await tg(env, "getMe");
@@ -25,7 +26,7 @@ async function status(env, origin) {
       const w = await tg(env, "getWebhookInfo");
       const i = w.result || {};
       const expected = origin + "/webhook";
-      L.push("Webhook address: " + (i.url ? (i.url === expected ? "correct" : "WRONG: " + i.url + " (should be " + expected + ")") : "NOT SET"));
+      L.push("Delivery: " + (i.url ? (i.url === expected ? "webhook (instant)" : "webhook set to a WRONG address: " + i.url) : "polling (the bot checks Telegram every minute)"));
       L.push("Waiting messages: " + (i.pending_update_count ?? "?"));
       if (i.last_error_message) {
         L.push("Last Telegram error: " + i.last_error_message + (i.last_error_date ? " (" + new Date(i.last_error_date * 1000).toISOString() + ")" : ""));
@@ -36,40 +37,67 @@ async function status(env, origin) {
   return new Response(L.join("\n"), { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 }
 
+// One incoming Telegram message -> reply. Used by both polling and the webhook.
+async function processMessage(env, msg) {
+  if (!msg || typeof msg.text !== "string") return;
+  const chat = String(msg.chat.id);
+  if (!env.STATE || typeof env.STATE.get !== "function") {
+    await send(env, chat, "Bot error: storage STATE is not connected.");
+    return;
+  }
+  // Owner: ALLOWED_CHAT_ID if set, else the first chat that ever wrote (saved in storage).
+  let owner = env.ALLOWED_CHAT_ID ? String(env.ALLOWED_CHAT_ID) : await env.STATE.get("owner");
+  if (!owner) {
+    await env.STATE.put("owner", chat);
+    owner = chat;
+    await send(env, chat, "This bot is now locked to you. No one else will get answers.\n\nForward a load message to start, or send /help.");
+    if (msg.text.trim().toLowerCase() === "/start" || /^(hi|hello)$/i.test(msg.text.trim())) return;
+  }
+  if (chat !== owner) return;
+  try {
+    const raw = await env.STATE.get("state", "json");
+    const deps = { zipMiles: env.ORS_KEY ? (a, b) => zipMiles(env.ORS_KEY, a, b) : null };
+    const { state, reply } = await handle(msg.text, normalize(raw), deps);
+    await env.STATE.put("state", JSON.stringify(state));
+    await send(env, chat, reply);
+  } catch (e) {
+    await send(env, chat, "Bot error: " + (e && e.message ? e.message : String(e)));
+  }
+}
+
+// Polling: the Worker asks Telegram for new messages (runs every minute by cron,
+// and long-polls for most of that minute so replies come within seconds).
+async function poll(env, budgetMs) {
+  const end = Date.now() + budgetMs;
+  let offset = parseInt((await env.STATE.get("offset")) || "0", 10);
+  while (Date.now() < end - 5000) {
+    const wait = Math.max(1, Math.min(20, Math.floor((end - Date.now() - 5000) / 1000)));
+    const r = await tg(env, "getUpdates", { offset, timeout: wait, allowed_updates: ["message"] });
+    if (!r.ok) break; // e.g. a webhook is set: then Telegram pushes instead
+    for (const u of r.result) {
+      offset = u.update_id + 1;
+      await env.STATE.put("offset", String(offset));
+      await processMessage(env, u.message);
+    }
+  }
+}
+
 export default {
+  async scheduled(event, env, ctx) {
+    if (env.BOT_TOKEN && env.STATE) await poll(env, 55000);
+  },
   async fetch(req, env) {
     const url = new URL(req.url);
     if (req.method === "GET" && url.pathname === "/status") return status(env, url.origin);
-    // GET /setup: point Telegram at this Worker with its own secret. Harmless to repeat.
     if (req.method === "GET" && url.pathname === "/setup") {
       if (!env.BOT_TOKEN || !env.WEBHOOK_SECRET) return new Response("Add BOT_TOKEN and WEBHOOK_SECRET as secrets first.", { status: 400 });
       const r = await tg(env, "setWebhook", { url: url.origin + "/webhook", secret_token: env.WEBHOOK_SECRET, allowed_updates: ["message"] });
-      return new Response(r.ok ? "Telegram is connected. Send your bot a message." : "Telegram said: " + r.description);
+      return new Response(r.ok ? "Telegram is connected. Send your bot a message." : "Telegram said: " + r.description + "\n\nNo problem: the bot also checks for messages by itself every minute.");
     }
     if (req.method !== "POST" || url.pathname !== "/webhook") return new Response("ok");
     if (req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) return new Response("no", { status: 403 });
-
     const update = await req.json();
-    const msg = update.message;
-    if (!msg || typeof msg.text !== "string") return new Response("ok");
-
-    // Only the owner may use the bot. Until ALLOWED_CHAT_ID is set, tell the sender their id.
-    if (!env.ALLOWED_CHAT_ID) {
-      await send(env, msg.chat.id, `Your chat id is ${msg.chat.id}. Save it as the ALLOWED_CHAT_ID secret in Cloudflare, then deploy.`);
-      return new Response("ok");
-    }
-    if (String(msg.chat.id) !== String(env.ALLOWED_CHAT_ID)) return new Response("ok");
-
-    try {
-      if (!env.STATE || typeof env.STATE.get !== "function") throw new Error("storage STATE is not connected. In Cloudflare add a KV binding named STATE, then deploy.");
-      const raw = await env.STATE.get("state", "json");
-      const deps = { zipMiles: env.ORS_KEY ? (a, b) => zipMiles(env.ORS_KEY, a, b) : null };
-      const { state, reply } = await handle(msg.text, normalize(raw), deps);
-      await env.STATE.put("state", JSON.stringify(state));
-      await send(env, msg.chat.id, reply);
-    } catch (e) {
-      await send(env, msg.chat.id, "Bot error: " + (e && e.message ? e.message : String(e)));
-    }
+    await processMessage(env, update.message);
     return new Response("ok"); // always 200 so Telegram doesn't keep retrying
   },
 };
