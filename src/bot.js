@@ -14,7 +14,7 @@ export const KEYBOARD = {
 // settings.paid = security deposit already paid before these weeks.
 export const freshWeek = (start) => ({ start, loads: [], days: 7, depositOn: true });
 export function newState() {
-  return { settings: structuredClone(DEFAULT_SETTINGS), weeks: {}, lastWeek: null, lastLoad: null, pending: null, lastZip: null, trash: [], seen: [], undo: null };
+  return { settings: structuredClone(DEFAULT_SETTINGS), weeks: {}, lastWeek: null, lastLoad: null, pending: null, lastZip: null, trash: [], seen: [], undo: null, pendingRates: {} };
 }
 export function normalize(s) {
   s = s || newState();
@@ -28,6 +28,7 @@ export function normalize(s) {
   if (s.lastWeek === undefined) s.lastWeek = null;
   if (s.lastLoad === undefined) s.lastLoad = null;
   if (s.undo === undefined) s.undo = null;
+  s.pendingRates ||= {};
   return s;
 }
 
@@ -220,6 +221,35 @@ export async function handle(textIn, state, deps = {}) {
     return out(btn(state, p.start, p.title) + p.foot);
   }
 
+  // A rate confirmation PDF was read: { loadNo, rate }.
+  if (deps.rateCon) {
+    const { loadNo, rate } = deps.rateCon;
+    const key = loadNo ? "N:" + norm(loadNo) : null;
+    let found = null;
+    if (key) for (const [start, w] of Object.entries(state.weeks)) {
+      const l = w.loads.find((x) => x.key === key || (x.loadNo && "N:" + norm(x.loadNo) === key));
+      if (l) found = { l, start };
+    }
+    if (!found && !key) { const f = lastLoad(state); if (f && f.l.rate == null) found = f; }
+    if (!rate) {
+      if (found) state.lastLoad = { start: found.start, key: found.l.key };
+      const ask = found ? nextAsk(state) : "";
+      return out(`I couldn't find the rate in that PDF${loadNo ? " (load " + loadNo + ")" : ""}.` + (ask ? "\n" + ask : " Forward the load message, then reply with the rate."));
+    }
+    if (found) {
+      const was = found.l.rate;
+      found.l.rate = rate;
+      state.lastLoad = { start: found.start, key: found.l.key };
+      const ask = nextAsk(state);
+      const changed = was != null && was !== rate ? `\n(Rate changed from ${$(was)} to ${$(rate)} per the rate confirmation.)` : "";
+      return out((ask ? `Rate ${$(rate)} from the PDF.\n${ask}` : loadLine(found.l, found.start, cur) + "\n" + weekBrief(state, found.start, cur)) + changed);
+    }
+    state.pendingRates[key] = rate;
+    const ks = Object.keys(state.pendingRates);
+    for (const k of ks.slice(0, Math.max(0, ks.length - 30))) delete state.pendingRates[k];
+    return out(`Rate ${$(rate)} for load ${loadNo} saved from the PDF. Forward the load message and I'll add it.`);
+  }
+
   if (text.startsWith("/")) {
     let [cmdRaw, ...args] = text.split(/\s+/);
     const cmd = cmdRaw.split("@")[0].toLowerCase();
@@ -352,7 +382,9 @@ export async function handle(textIn, state, deps = {}) {
       note = `Miles estimated from zips: ${mi(dh)} deadhead + ${mi(loaded)} loaded.\n`;
     } catch (e) { note = "Route lookup failed.\n"; }
   }
-  ensure(start).loads.push({ key, loadNo: p.loadNo, broker: p.broker, miles, rate: null, from: p.pu.zip, to: p.del.zip, pu: p.pu.when, del: p.del.when, date });
+  const savedRate = state.pendingRates[key] ?? null; // PDF arrived before the load text
+  delete state.pendingRates[key];
+  ensure(start).loads.push({ key, loadNo: p.loadNo, broker: p.broker, miles, rate: savedRate, from: p.pu.zip, to: p.del.zip, pu: p.pu.when, del: p.del.when, date });
   state.seen = [...state.seen, key].slice(-300);
   state.lastLoad = { start, key };
   if (p.del.zip) state.lastZip = p.del.zip;
@@ -362,6 +394,6 @@ export async function handle(textIn, state, deps = {}) {
     (miles != null ? ` · ${mi(miles)} mi${p.dh ? ` (deadhead ${mi(p.dh)})` : ""}` : "") +
     (start !== cur ? `\nGoes to week ${weekLabel(start)}${date ? "" : ""}` : "");
   const ask = nextAsk(state);
-  // The forwarded load itself is kept; this question is temporary.
+  if (!ask) { const f = lastLoad(state); return out(loadLine(f.l, f.start, cur) + "\n" + weekBrief(state, f.start, cur), true, false); }
   return out(`${headLine}\n${note}${ask}`, false, false);
 }

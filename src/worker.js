@@ -1,5 +1,6 @@
 import { handle, normalize, KEYBOARD } from "./bot.js";
 import { zipMiles } from "./ors.js";
+import { readRateCon } from "./ratecon.js";
 
 async function tg(env, method, body) {
   const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
@@ -68,22 +69,38 @@ async function processMessage(env, msg) {
     if (!text || text.trim().toLowerCase() === "/start" || /^(hi|hello)$/i.test(text.trim())) return;
   }
   if (chat !== owner) return;
-  if (!text) {
-    await send(env, chat, "I can only read text. Forward the load message itself (the text), or copy and paste it here.");
-    return;
-  }
+  const doc = msg.document;
+  const isPdf = !!doc && (doc.mime_type === "application/pdf" || /\.pdf$/i.test(doc.file_name || ""));
   try {
     const st = normalize(await env.STATE.get("state", "json"));
     const oldTrash = st.trash;
     st.trash = [];
     const deps = { zipMiles: env.ORS_KEY ? (a, b) => zipMiles(env.ORS_KEY, a, b) : null };
-    const res = await handle(text, st, deps);
-    // Clean up: earlier temporary bot messages, and this tap/command/number.
+    let res = null;
+    const notices = [];
+    if (text) { res = await handle(text, st, deps); notices.push(...res.notices); }
+    if (isPdf) {
+      let rateCon = { loadNo: null, rate: null };
+      if ((doc.file_size || 0) <= 20e6) {
+        await env.STATE.put("pdfwork", chat); // cleared when done; see poll()
+        try {
+          const f = await tg(env, "getFile", { file_id: doc.file_id });
+          if (f.ok) {
+            const r = await fetch(`https://api.telegram.org/file/bot${env.BOT_TOKEN}/${f.result.file_path}`);
+            if (r.ok) rateCon = await readRateCon(await r.arrayBuffer());
+          }
+        } catch {}
+        await env.STATE.delete("pdfwork");
+      }
+      res = await handle("", res ? res.state : st, { ...deps, rateCon });
+      notices.push(...res.notices);
+    }
+    if (!res) res = { state: st, reply: "I can read load messages (text) and rate confirmation PDFs. Forward one of those, or tap a button below." };
+    // Keep the chat clean: only the bot's latest message stays.
     for (const id of oldTrash) await del(env, chat, id);
-    if (res.cleanInput) await del(env, chat, msg.message_id);
-    for (const n of res.notices) await send(env, chat, n);
-    const sent = await send(env, chat, res.reply);
-    if (!res.keep && sent.ok) res.state.trash.push(sent.result.message_id);
+    await del(env, chat, msg.message_id);
+    const sent = await send(env, chat, [...notices, res.reply].join("\n\n— — —\n\n"));
+    if (sent.ok) res.state.trash.push(sent.result.message_id);
     await env.STATE.put("state", JSON.stringify(res.state));
   } catch (e) {
     await send(env, chat, "Bot error: " + (e && e.message ? e.message : String(e)));
@@ -97,6 +114,12 @@ async function poll(env, budgetMs) {
   if ((await env.STATE.get("cmds")) !== "v2") {
     const r = await tg(env, "setMyCommands", { commands: COMMANDS.map(([command, description]) => ({ command, description })) });
     if (r.ok) await env.STATE.put("cmds", "v2");
+  }
+  // A PDF that was being read when the last run was cut off.
+  const stuck = await env.STATE.get("pdfwork");
+  if (stuck) {
+    await env.STATE.delete("pdfwork");
+    await send(env, stuck, "I couldn't finish reading that PDF. Reply with the rate (just a number).");
   }
   let offset = parseInt((await env.STATE.get("offset")) || "0", 10);
   while (Date.now() < end - 5000) {

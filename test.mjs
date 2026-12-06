@@ -137,4 +137,18 @@ const old = { settings: {}, week: { start: W1, loads: [{ loadNo: "X1", miles: 10
 r = await handle(BTN.week, old, SUN);
 assert.match(r.reply, /X1/);
 
+// rate confirmation text
+import { findRate, findLoadNo, contentText } from "./src/ratecon.js";
+assert.equal(findRate("Freight\n$3,500.00 USD\nTotal\nUSD\n$3,500.00\nTotal Miles:\n876.6 Mi\nLate Pickup: $300 SOLO $500 TEAMS"), 3500);
+assert.equal(findRate("Line Haul: $2,100.00\nFuel Surcharge $150.00\nTotal Carrier Pay: $2,250.00"), 2250);
+assert.equal(findRate("Rate: $1,800"), 1800);
+assert.equal(findRate("no money here"), null);
+assert.equal(findLoadNo("Traffix Load #: T01770893\nDate"), "T01770893");
+assert.equal(contentText("BT /F1 12 Tf (Total)Tj 1 0 0 1 9 9 Tm [(USD )-20($3,500.00)]TJ ET"), "Total\nUSD $3,500.00\n");
+let rr = await handle("", newState(), { ...SUN, rateCon: { loadNo: "T01770893", rate: 3500 } });
+assert.match(rr.reply, /saved from the PDF/);
+rr = await handle(SAMPLE, rr.state, SUN);
+assert.match(rr.reply, /\$3,500\.00/);
+assert.equal(rr.state.pending, null);
+
 console.log("all tests passed");
