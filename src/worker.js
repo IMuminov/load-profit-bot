@@ -40,8 +40,14 @@ async function status(env, origin) {
 
 // One incoming Telegram message -> reply. Used by both polling and the webhook.
 async function processMessage(env, msg) {
-  if (!msg || typeof msg.text !== "string") return;
+  if (!msg) return;
   const chat = String(msg.chat.id);
+  // Forwarded loads may come as a photo/file with the text in its caption.
+  const text = typeof msg.text === "string" ? msg.text : typeof msg.caption === "string" ? msg.caption : null;
+  if (env.STATE && typeof env.STATE.put === "function") {
+    // Diagnostics only: which kind of message arrived (no content stored).
+    await env.STATE.put("lastmsg", JSON.stringify({ at: new Date().toISOString(), keys: Object.keys(msg).filter((k) => !["chat", "from"].includes(k)), len: text ? text.length : 0 }));
+  }
   if (!env.STATE || typeof env.STATE.get !== "function") {
     await send(env, chat, "Bot error: storage STATE is not connected.");
     return;
@@ -52,13 +58,17 @@ async function processMessage(env, msg) {
     await env.STATE.put("owner", chat);
     owner = chat;
     await send(env, chat, "This bot is now locked to you. No one else will get answers.\n\nForward a load message to start, or send /help.");
-    if (msg.text.trim().toLowerCase() === "/start" || /^(hi|hello)$/i.test(msg.text.trim())) return;
+    if (!text || text.trim().toLowerCase() === "/start" || /^(hi|hello)$/i.test(text.trim())) return;
   }
   if (chat !== owner) return;
+  if (!text) {
+    await send(env, chat, "I can only read text. Forward the load message itself (the text), or copy and paste it here.");
+    return;
+  }
   try {
     const raw = await env.STATE.get("state", "json");
     const deps = { zipMiles: env.ORS_KEY ? (a, b) => zipMiles(env.ORS_KEY, a, b) : null };
-    const { state, reply } = await handle(msg.text, normalize(raw), deps);
+    const { state, reply } = await handle(text, normalize(raw), deps);
     await env.STATE.put("state", JSON.stringify(state));
     await send(env, chat, reply);
   } catch (e) {
