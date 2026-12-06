@@ -14,8 +14,8 @@ const del = (env, chatId, id) => tg(env, "deleteMessage", { chat_id: chatId, mes
 
 const COMMANDS = [
   ["week", "This week (last week on Mondays)"], ["days", "Days worked: /days 3"], ["deposit", "Deposit on/off this week"],
-  ["rate", "Set rate of last load"], ["miles", "Set miles of last load"], ["remove", "Remove load N"],
-  ["newweek", "Close the week now"], ["history", "Past weeks"], ["set", "Change a setting"], ["fixed", "Fixed costs"], ["help", "How to use"],
+  ["rate", "Set rate of last load"], ["miles", "Set miles of last load"], ["remove", "Remove load N"], ["lastweek", "Last week"],
+  ["clearweek", "Remove all loads this week"], ["undo", "Undo /clearweek"], ["history", "Past weeks"], ["set", "Change a setting"], ["fixed", "Fixed costs"], ["help", "How to use"],
 ];
 
 // GET /status: what is set up and what Telegram last reported. Shows no secret values.
@@ -94,9 +94,9 @@ async function processMessage(env, msg) {
 // and long-polls for most of that minute so replies come within seconds).
 async function poll(env, budgetMs) {
   const end = Date.now() + budgetMs;
-  if ((await env.STATE.get("cmds")) !== "v1") {
+  if ((await env.STATE.get("cmds")) !== "v2") {
     const r = await tg(env, "setMyCommands", { commands: COMMANDS.map(([command, description]) => ({ command, description })) });
-    if (r.ok) await env.STATE.put("cmds", "v1");
+    if (r.ok) await env.STATE.put("cmds", "v2");
   }
   let offset = parseInt((await env.STATE.get("offset")) || "0", 10);
   while (Date.now() < end - 5000) {
