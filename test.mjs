@@ -46,7 +46,7 @@ assert.match(r.reply, /rate/i);
 assert.equal(r.state.pending, "rate");
 
 r = await handle(SAMPLE, r.state);
-assert.match(r.reply, /already in this week/);
+assert.match(r.reply, /Already counted/);
 
 r = await handle("2400", r.state);
 assert.match(r.reply, /net -\$666\.42/);
@@ -101,7 +101,21 @@ assert.equal(r.state.settings.paid, 250);
 r = await handle(BTN.gpm, r.state, { now: wed });
 assert.match(r.reply, /This week \(Dec 14 – Dec 20\)/);
 assert.equal(r.notices.length, 0);
-r = await handle(SAMPLE, r.state, { now: wed });              // forwarded load: kept, not cleaned
+r = await handle(SAMPLE.replace("T01770893", "T999"), r.state, { now: wed }); // new load: kept, not cleaned
 assert.equal(r.cleanInput, false);
+
+// duplicates: same load next week, and a load without a load number
+r = await handle(SAMPLE, r.state, { now: new Date("2026-12-22T15:00:00Z") });
+assert.match(r.reply, /Already counted/);
+assert.equal(r.cleanInput, true);
+const noNo = SAMPLE.replace(/Load# T01770893/, "");
+st = newState();
+r = await handle(noNo, st, { now: tue }); r = await handle("1000", r.state, { now: tue });
+r = await handle(noNo, r.state, { now: tue });
+assert.match(r.reply, /Already counted/);
+assert.equal(r.state.week.loads.length, 1);
+r = await handle("/remove 1", r.state, { now: tue });
+r = await handle(noNo, r.state, { now: tue });
+assert.equal(r.state.week.loads.length, 1); // re-added after removal
 
 console.log("all tests passed");

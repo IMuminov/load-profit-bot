@@ -12,7 +12,7 @@ export const KEYBOARD = {
 
 export const freshWeek = (start = null) => ({ start, loads: [], days: 7, depositOn: true });
 export function newState() {
-  return { settings: structuredClone(DEFAULT_SETTINGS), week: freshWeek(), prev: null, history: [], pending: null, lastZip: null, trash: [] };
+  return { settings: structuredClone(DEFAULT_SETTINGS), week: freshWeek(), prev: null, history: [], pending: null, lastZip: null, trash: [], seen: [] };
 }
 export function normalize(s) {
   s = s || newState();
@@ -20,6 +20,7 @@ export function normalize(s) {
   s.week = Object.assign(freshWeek(), s.week || {});
   s.history ||= [];
   s.trash ||= [];
+  s.seen ||= [];
   if (s.prev === undefined) s.prev = null;
   return s;
 }
@@ -127,6 +128,17 @@ function weekBrief(S, week) {
   return `This week: ${c.loads} load(s) · ${mi(c.miles)} mi · gross ${$(c.gross)} · net ${$(c.net)}`;
 }
 
+// Identity of a load: its load number; without one, pickup + delivery address and times.
+const norm = (x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+export function loadKey(p) {
+  if (p.loadNo) return "N:" + norm(p.loadNo);
+  return "A:" + [p.pu?.address ?? p.puAddr, p.pu?.when ?? p.pu, p.del?.address ?? p.delAddr, p.del?.when ?? p.del].map(norm).join("|");
+}
+function isSeen(state, key) {
+  const inLoads = (w) => (w?.loads || []).some((l) => l.key === key || (l.loadNo && "N:" + norm(l.loadNo) === key));
+  return state.seen.includes(key) || inLoads(state.week) || inLoads(state.prev?.week);
+}
+
 function nextAsk(state) {
   const l = state.week.loads.at(-1);
   if (!l) { state.pending = null; return ""; }
@@ -207,6 +219,7 @@ export async function handle(textIn, state, deps = {}) {
       case "/remove": {
         if (!(n >= 1 && n <= W.loads.length)) return out("Use /remove N (number from 📊 Week)");
         const [r] = W.loads.splice(n - 1, 1);
+        if (r.key) state.seen = state.seen.filter((k) => k !== r.key); // removed: may be added again
         state.pending = null;
         return out(`Removed ${r.loadNo || "load " + n}.\n` + weekBrief(S, W), true);
       }
@@ -264,7 +277,9 @@ export async function handle(textIn, state, deps = {}) {
   const p = parseLoad(text);
   if (!p) return out("I could not read that as a load. Forward the full load message, or tap a button below.");
 
-  if (p.loadNo && W.loads.some((l) => l.loadNo === p.loadNo)) return out(`Load ${p.loadNo} is already in this week.`, false, false);
+  // Duplicate (same load number, or same stops and times): count it once, remove the repeat.
+  const key = loadKey(p);
+  if (isSeen(state, key)) return out(`Already counted: ${p.loadNo || (p.pu.zip || "?") + " → " + (p.del.zip || "?")}. Ignored the repeat.`);
 
   let miles = p.miles, note = "";
   if (miles == null && p.pu.zip && p.del.zip && deps.zipMiles) {
@@ -276,7 +291,8 @@ export async function handle(textIn, state, deps = {}) {
       note = `Miles estimated from zips: ${mi(dh)} deadhead + ${mi(loaded)} loaded.\n`;
     } catch (e) { note = "Route lookup failed.\n"; }
   }
-  W.loads.push({ loadNo: p.loadNo, broker: p.broker, miles, rate: null, from: p.pu.zip, to: p.del.zip, pu: p.pu.when, del: p.del.when });
+  W.loads.push({ key, loadNo: p.loadNo, broker: p.broker, miles, rate: null, from: p.pu.zip, to: p.del.zip, pu: p.pu.when, del: p.del.when });
+  state.seen = [...state.seen, key].slice(-300);
   if (p.del.zip) state.lastZip = p.del.zip;
 
   const headLine = `Load ${p.loadNo || ""}${p.broker ? " (" + p.broker + ")" : ""}\n${p.pu.zip || "?"} → ${p.del.zip || "?"}` +
