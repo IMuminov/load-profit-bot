@@ -1,6 +1,8 @@
 name = "load-profit-bot"
 main = "src/worker.js"
 compatibility_date = "2026-01-01"
+# Keep variables added in the Cloudflare dashboard when deploying from GitHub.
+keep_vars = true
 
 # No id: Cloudflare creates this storage space on the first deploy.
 [[kv_namespaces]]
