@@ -74,8 +74,9 @@ export function summarize(entriesIn, loads = []) {
     revenue_cents: revenue, expenses_cents: expenses, deposits_cents: deposits,
     net_cents: revenue - expenses - deposits, // "Net after deductions"
     by_category: byCategory,
-    estimated_cents: sum(c, (e) => e.status === "estimated" && !REVENUE_CATS.includes(e.category)),
-    actual_cents: sum(c, (e) => e.status === "actual" && !REVENUE_CATS.includes(e.category)),
+    // operating expenses only: the refundable deposit is shown separately
+    estimated_cents: sum(c, (e) => e.status === "estimated" && EXPENSE_CATS.includes(e.category)),
+    actual_cents: sum(c, (e) => e.status === "actual" && EXPENSE_CATS.includes(e.category)),
     loads: open.length,
     rate_pending: open.filter((l) => l.rate_cents == null).length,
     miles: open.reduce((a, l) => a + (l.miles || 0), 0),
