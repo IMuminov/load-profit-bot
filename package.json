@@ -1,1 +1,10 @@
-{"type":"module","private":true,"scripts":{"test":"node test.mjs","deploy":"wrangler deploy"}}
+{
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node test.mjs && node --no-warnings --test tests/",
+    "baseline": "node scripts/baseline.mjs",
+    "import:kv": "node scripts/import-kv.mjs",
+    "deploy": "wrangler deploy"
+  }
+}
