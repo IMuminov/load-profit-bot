@@ -1,5 +1,7 @@
 import { handle, normalize } from "./bot.js";
 import { zipMiles } from "./ors.js";
+import { handleFinance, isFinanceHost } from "./finance/api.js";
+import { processUpdate, ConflictError } from "./ledger/telegram.js";
 
 async function tg(env, method, body) {
   const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
@@ -17,6 +19,7 @@ async function status(env, origin) {
   L.push("BOT_TOKEN: " + (env.BOT_TOKEN ? "set" : "MISSING"));
   L.push("WEBHOOK_SECRET: " + (env.WEBHOOK_SECRET ? "set" : "MISSING"));
   L.push("ALLOWED_CHAT_ID: " + (env.ALLOWED_CHAT_ID ? "set (private)" : "not set yet (bot answers anyone with their chat id)"));
+  L.push("WRITER: " + writerOf(env) + (env.DB ? " (D1 bound)" : " (no D1)"));
   L.push("STATE storage: " + (env.STATE && typeof env.STATE.get === "function" ? "connected" : "MISSING (add a KV binding named STATE)"));
   if (env.BOT_TOKEN) {
     const me = await tg(env, "getMe");
@@ -36,9 +39,34 @@ async function status(env, origin) {
   return new Response(L.join("\n"), { headers: { "Content-Type": "text/plain; charset=utf-8" } });
 }
 
+// WRITER selects the single primary writer: "kv" (legacy, default), "d1", or "paused" (cutover window: nothing is written).
+const writerOf = (env) => (env.WRITER === "d1" || env.WRITER === "paused" ? env.WRITER : "kv");
+
+async function viaD1(env, update, msg) {
+  const deps = { send: async (text) => {
+    const r = await send(env, msg.chat.id, text);
+    if (!r.ok) throw new Error("telegram send failed: " + (r.description || "?"));
+  }, zipMiles: env.ORS_KEY ? (a, b) => zipMiles(env.ORS_KEY, a, b) : null };
+  try {
+    await processUpdate(env.DB, update, deps);
+    return new Response("ok");
+  } catch (e) {
+    if (e instanceof ConflictError) await send(env, msg.chat.id, "Busy right now. Nothing was saved. Please send that again.");
+    else if (/telegram send failed/.test(String(e && e.message))) return new Response("retry", { status: 500 }); // saved; Telegram redelivers and the stored reply is re-sent
+    else await send(env, msg.chat.id, "Could not save. Nothing was changed. Please send that again.");
+    return new Response("ok");
+  }
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    const fin = await handleFinance(req, env);
+    if (fin) return fin;
+    // the Finance frontend is served only on the owner hostname (which Cloudflare Access protects)
+    if (req.method === "GET" && isFinanceHost(req, env) && env.ASSETS) {
+      return env.ASSETS.fetch(req);
+    }
     if (req.method === "GET" && url.pathname === "/status") return status(env, url.origin);
     if (req.method !== "POST" || url.pathname !== "/webhook") return new Response("ok");
     if (req.headers.get("X-Telegram-Bot-Api-Secret-Token") !== env.WEBHOOK_SECRET) return new Response("no", { status: 403 });
@@ -53,6 +81,16 @@ export default {
       return new Response("ok");
     }
     if (String(msg.chat.id) !== String(env.ALLOWED_CHAT_ID)) return new Response("ok");
+
+    const writer = writerOf(env);
+    if (writer === "paused") {
+      await send(env, msg.chat.id, "Maintenance for a few minutes. Nothing was saved. Please send that again shortly.");
+      return new Response("ok");
+    }
+    if (writer === "d1") {
+      if (!env.DB || !Number.isInteger(update.update_id)) return new Response("ok");
+      return viaD1(env, update, msg);
+    }
 
     try {
       if (!env.STATE || typeof env.STATE.get !== "function") throw new Error("storage STATE is not connected. In Cloudflare add a KV binding named STATE, then deploy.");

@@ -2,6 +2,27 @@ name = "load-profit-bot"
 main = "src/worker.js"
 compatibility_date = "2026-01-01"
 
-# No id: Cloudflare creates this storage space on the first deploy.
+# Legacy state (kept until cutover is verified; the importer reads an export of it).
 [[kv_namespaces]]
 binding = "STATE"
+
+# Finance ledger. Create with `wrangler d1 create finance`, paste the id, then `wrangler d1 migrations apply finance --remote`.
+[[d1_databases]]
+binding = "DB"
+database_name = "finance"
+database_id = "REPLACE_WITH_D1_ID"
+migrations_dir = "migrations"
+
+# The Elevation Profile build (same frontend as GitHub Pages), copied by `npm run build:site`. Gated by the Worker:
+# only served on FINANCE_HOST, which sits behind Cloudflare Access.
+[assets]
+directory = "./site"
+binding = "ASSETS"
+run_worker_first = true
+
+[vars]
+WRITER = "kv"                         # kv | paused | d1  (see docs/CUTOVER.md)
+FINANCE_HOST = ""                     # e.g. finance.example.com (set per environment)
+ACCESS_TEAM_DOMAIN = ""               # e.g. yourteam.cloudflareaccess.com
+ACCESS_AUD = ""                       # Access application AUD tag
+OWNER_EMAIL = ""                      # the only identity accepted by the API
