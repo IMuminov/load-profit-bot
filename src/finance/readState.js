@@ -4,6 +4,19 @@ import { legacyView } from "./legacyView.js";
 
 const DEFAULT_ORIGINS = "https://imuminov.github.io";
 export const READ_PATH = "/finance-read/state";
+/** KV key of the read token the bot creates on /website (a new one replaces the old). */
+export const LINK_TOKEN_KEY = "finance_link_token";
+/** The Finance page; the link carries the bot address and token after "#", which browsers never send to a server. */
+export const FINANCE_PAGE = "https://imuminov.github.io/Elevation-profile/";
+
+/** New random read token (48 hex characters). */
+export function newLinkToken() {
+  const b = crypto.getRandomValues(new Uint8Array(24));
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/** One-tap link that connects the Finance page to this bot. */
+export const financeLink = (page, botUrl, token) => `${page}#bot=${encodeURIComponent(botUrl)}&token=${token}`;
 
 const allowed = (env) => (env.FINANCE_ALLOWED_ORIGINS || DEFAULT_ORIGINS).split(",").map((s) => s.trim()).filter(Boolean);
 
@@ -35,15 +48,17 @@ export async function readState(req, env) {
   if (req.method === "OPTIONS") return new Response(null, { status: c["Access-Control-Allow-Origin"] ? 204 : 403, headers: c });
   if (req.method !== "GET") return res({ error: "method_not_allowed" }, 405);
   const t = readToken(env);
-  if (!t) {
+  const hasStore = !!env.STATE && typeof env.STATE.get === "function";
+  // Tokens the bot made itself when the owner sent /website in Telegram (KV), and the optional dashboard secret.
+  const tokens = [hasStore ? String((await env.STATE.get(LINK_TOKEN_KEY)) || "").trim() : "", t.length >= 32 ? t : ""].filter((x) => x.length >= 32);
+  if (!tokens.length) {
     const near = tokenLookalikes(env);
     return res({ error: "not_configured", message: near.length
-      ? `The bot has a setting named ${near.map((n) => `"${n}"`).join(", ")}, but it must be named exactly FINANCE_READ_TOKEN. Rename it in Cloudflare and deploy.`
-      : "The bot has no FINANCE_READ_TOKEN secret. Add it on this Worker in Cloudflare (Settings → Variables and Secrets, type Secret, not under Build) and deploy." }, 503);
+      ? `The bot has a setting named ${near.map((n) => `"${n}"`).join(", ")}, but it must be named exactly FINANCE_READ_TOKEN. Or simply send /website to the bot in Telegram.`
+      : "The bot has no read token yet. Send /website to the bot in Telegram and open the link it replies with." }, 503);
   }
-  if (t.length < 32) return res({ error: "not_configured", message: `The bot's FINANCE_READ_TOKEN is only ${t.length} characters; it needs 32 or more. Paste the whole token again in Cloudflare and deploy.` }, 503);
   const auth = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
-  if (!sameToken(auth, t)) return res({ error: "unauthorized", message: "Wrong read token" }, 401);
+  if (!tokens.some((x) => sameToken(auth, x))) return res({ error: "unauthorized", message: "Wrong read token. Send /website to the bot in Telegram for a new link." }, 401);
   if (!env.STATE || typeof env.STATE.get !== "function") return res({ error: "no_storage", message: "KV binding STATE is missing" }, 503);
   const state = await env.STATE.get("state", "json");
   return res({ state: legacyView(state), writer: env.WRITER || "kv", read_at: new Date().toISOString() });

@@ -5,7 +5,7 @@ import { weekStart, addDays } from "../src/bot.js";
 const TOKEN = "t".repeat(40);
 const state = { settings: { mpg: 8.5 }, week: { loads: [{ loadNo: "A1", rate: 2400, miles: 870 }] }, history: [] };
 let stored = state;
-const STATE = { get: async () => stored, put: async () => { throw new Error("must not write"); } };
+const STATE = { get: async (k) => (k === "state" ? stored : null), put: async () => { throw new Error("must not write"); } };
 const env = { STATE, FINANCE_READ_TOKEN: TOKEN };
 const call = (init = {}, e = env) => worker.fetch(new Request("https://bot.example.workers.dev/finance-read/state", init), e);
 const pages = "https://imuminov.github.io";
@@ -38,8 +38,8 @@ stored = state;
 assert.equal((await call({ headers: { Authorization: "Bearer wrong", Origin: pages } })).status, 401);
 assert.equal((await call({ headers: { Origin: pages } })).status, 401);
 assert.equal((await call({ headers: { Authorization: `Bearer ${TOKEN}` } }, { STATE, FINANCE_READ_TOKEN: "short" })).status, 503);
-assert.match((await (await call({ headers: { Authorization: `Bearer ${TOKEN}` } }, { STATE, FINANCE_READ_TOKEN: "short" })).json()).message, /only 5 characters/);
-assert.match((await (await call({ headers: { Authorization: `Bearer ${TOKEN}` } }, { STATE })).json()).message, /has no FINANCE_READ_TOKEN/);
+assert.match((await (await call({ headers: { Authorization: `Bearer ${TOKEN}` } }, { STATE, FINANCE_READ_TOKEN: "short" })).json()).message, /Send \/website/);
+assert.match((await (await call({ headers: { Authorization: `Bearer ${TOKEN}` } }, { STATE })).json()).message, /no read token yet.*\/website/);
 assert.equal((await call({ headers: { Authorization: `Bearer ${TOKEN}` } }, { STATE })).status, 503);
 // other sites get no CORS permission, so a browser on them cannot read the response
 r = await call({ headers: { Authorization: `Bearer ${TOKEN}`, Origin: "https://evil.example" } });
@@ -55,4 +55,10 @@ assert.equal((await call({ headers: { Authorization: `Bearer ${TOKEN}` } }, { ST
 const near = await call({ headers: { Authorization: `Bearer ${TOKEN}` } }, { STATE, "Finance_Read_Token": TOKEN });
 assert.equal(near.status, 503);
 assert.match((await near.json()).message, /"Finance_Read_Token".*exactly FINANCE_READ_TOKEN/);
+// the token the bot made on /website (in its own storage) works with no dashboard secret; the secret still works too
+const LINK = "a".repeat(48);
+const withLink = { get: async (k) => (k === "state" ? state : k === "finance_link_token" ? LINK : null), put: async () => { throw new Error("must not write"); } };
+assert.equal((await call({ headers: { Authorization: `Bearer ${LINK}`, Origin: pages } }, { STATE: withLink })).status, 200);
+assert.equal((await call({ headers: { Authorization: `Bearer ${TOKEN}` } }, { STATE: withLink, FINANCE_READ_TOKEN: TOKEN })).status, 200);
+assert.equal((await call({ headers: { Authorization: `Bearer ${"b".repeat(48)}` } }, { STATE: withLink })).status, 401);
 console.log("read-state tests passed");

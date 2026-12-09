@@ -38,23 +38,17 @@ Weeks run Monday–Sunday by themselves. Runs free on a Cloudflare Worker. Data 
 
 ## Show the bot's data in Elevation Profile → Finance
 
-### From a phone (no computer)
-1. Elevation Profile → Finance → *Connect your Telegram bot* → **Create a token** (it is copied).
-2. dash.cloudflare.com → Workers & Pages → `weekly-net` → Settings → Variables and Secrets → Add →
-   type **Secret**, name `FINANCE_READ_TOKEN`, paste → Deploy.
-3. Same page → Settings → Build → **Connect** → GitHub → repository `load-profit-bot`, branch
-   `claude/laughing-mayer-l6uhqb` → Connect. Cloudflare builds and deploys it (Deployments tab).
-4. Back in Finance, enter the Worker address `https://weekly-net.imuminov1-618.workers.dev` and tap **Connect**.
+Send **/website** to the bot in Telegram and tap **🌐 Open Finance**. That's all.
 
-### From a computer
-1. `openssl rand -hex 32` and copy the result.
-2. `npx wrangler secret put FINANCE_READ_TOKEN` and paste it.
-3. `npx wrangler deploy`.
-4. In Elevation Profile open Finance → *Connect your Telegram bot*, enter the Worker address
-   (`https://weekly-net.imuminov1-618.workers.dev`) and the token.
+The bot makes a random read token itself, keeps it in its own storage (KV key `finance_link_token`) and puts it in
+the link after `#`, which browsers never send to a server. Each /website replaces the token, so older links stop
+working. If the home-screen app doesn't open from Telegram, open Finance there and paste the token from the same
+message as *Read token* (address `https://weekly-net.imuminov1-618.workers.dev`).
+
+A `FINANCE_READ_TOKEN` secret on the Worker still works as well, but is no longer needed.
 
 The endpoint `GET /finance-read/state` is read-only, needs the token, and only allows browser requests from
-`FINANCE_ALLOWED_ORIGINS` (wrangler.toml). Rotate the token by putting a new secret.
+`FINANCE_ALLOWED_ORIGINS` (wrangler.toml). Rotate the token by sending /website again.
 
 ## Use
 

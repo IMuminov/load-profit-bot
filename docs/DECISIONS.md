@@ -40,3 +40,10 @@ is now that bot. Judgment calls:
 - **Owner lock** is weekly-net's: `ALLOWED_CHAT_ID` if set, else the first chat that writes (stored in KV `owner`).
 - **Worker and storage** (corrected the same day): the Cloudflare Worker running this repository is the existing
   `weekly-net` one, so `wrangler.toml` uses that name (builds fail otherwise) and binds its KV namespace by id; no data is copied.
+
+### 2026-12-09 — /website: the bot makes the Finance read token itself
+The dashboard secret `FINANCE_READ_TOKEN` never reached the running Worker (its /status kept saying "not set").
+Now the owner sends /website in Telegram: the bot creates a 48-hex token, stores it in KV (`finance_link_token`,
+one write), and replies with `https://imuminov.github.io/Elevation-profile/#bot=<address>&token=<token>`. The read
+endpoint accepts that token or the old secret. Each /website replaces the token (revokes older links). Only the
+owner chat gets a link. The token is in the Telegram message too, for pasting into the home-screen app.

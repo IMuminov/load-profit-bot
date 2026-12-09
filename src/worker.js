@@ -3,10 +3,10 @@ import { zipMiles } from "./ors.js";
 import { readRateCon } from "./ratecon.js";
 import { handleFinance, isFinanceHost } from "./finance/api.js";
 import { processUpdate as ledgerUpdate, ConflictError } from "./ledger/telegram.js";
-import { readState, readToken, tokenLookalikes, READ_PATH } from "./finance/readState.js";
+import { readState, readToken, tokenLookalikes, READ_PATH, LINK_TOKEN_KEY, FINANCE_PAGE, newLinkToken, financeLink } from "./finance/readState.js";
 
 // Shown on /status, so it is easy to see which version Cloudflare is running.
-const VERSION = "2026-12-09f merged bot (calendar weeks + Finance read)";
+const VERSION = "2026-12-09g /website link (Finance connects from Telegram)";
 
 async function tg(env, method, body) {
   const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
@@ -76,6 +76,8 @@ async function status(env, origin) {
   L.push("FINANCE_READ_TOKEN: " + (rt ? (rt.length >= 32 ? "set (" + rt.length + " characters)" : "TOO SHORT (" + rt.length + " characters, need 32+)")
     : near.length ? "not set - but found " + near.map((n) => '"' + n + '"').join(", ") + ": rename it to exactly FINANCE_READ_TOKEN"
     : "not set (Finance page cannot read)"));
+  const lt = env.STATE && typeof env.STATE.get === "function" ? await env.STATE.get(LINK_TOKEN_KEY) : null;
+  L.push("Website link (/website in Telegram): " + (lt ? "made - the Finance page can read" : "not made yet - send /website to the bot"));
   // Names only, never values: shows what this running Worker can see (build-only settings are not here).
   L.push("Settings this Worker sees: " + (Object.keys(env).filter((k) => typeof env[k] === "string").sort().join(", ") || "none"));
   if (env.BOT_TOKEN) {
@@ -98,6 +100,20 @@ async function status(env, origin) {
 }
 
 // One incoming Telegram message -> reply. Used by both polling and the webhook.
+// /website: the bot makes a new read token itself (kept in its own storage, replacing the old one, so older links stop
+// working) and replies with a link that connects the Finance page. No Cloudflare settings needed.
+async function connectWebsite(env, chat) {
+  const bot = String(env.PUBLIC_URL || "").trim().replace(/\/+$/, "");
+  if (!/^https:\/\//.test(bot)) return send(env, chat, "PUBLIC_URL is not set on this Worker, so I can't make the link.");
+  const token = newLinkToken();
+  await env.STATE.put(LINK_TOKEN_KEY, token);
+  const link = financeLink(env.FINANCE_PAGE_URL || FINANCE_PAGE, bot, token);
+  return send(env, chat, "Tap the button to connect the Finance page to your loads. Any older link stops working now.\n\n" +
+    "If the website app on your home screen doesn't connect from the button, open Finance there and paste this as the Read token:\n" + token +
+    "\n\nKeep this private: anyone with it can see your loads (not change them). Send /website again to replace it.",
+    [[{ text: "🌐 Open Finance", url: link }]]);
+}
+
 async function processMessage(env, msg) {
   if (!msg) return;
   const chat = String(msg.chat.id);
@@ -116,6 +132,7 @@ async function processMessage(env, msg) {
     if (!text || text.trim().toLowerCase() === "/start" || /^(hi|hello)$/i.test(text.trim())) return;
   }
   if (chat !== owner) return;
+  if (text && /^\/(website|finance)(@\w+)?$/i.test(text.trim())) { await connectWebsite(env, chat); return; }
   const doc = msg.document;
   const isPdf = !!doc && (doc.mime_type === "application/pdf" || /\.pdf$/i.test(doc.file_name || ""));
   try {

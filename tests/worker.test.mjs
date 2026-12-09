@@ -3,10 +3,10 @@ import worker from "../src/worker.js";
 import { createD1 } from "./d1.mjs";
 import { LOAD } from "./helpers.mjs";
 
-const sent = [];
+const sent = [], markups = [];
 let mid = 100;
 globalThis.fetch = async (url, init) => {
-  if (String(url).includes("/sendMessage")) sent.push(JSON.parse(init.body).text);
+  if (String(url).includes("/sendMessage")) { sent.push(JSON.parse(init.body).text); markups.push(JSON.parse(init.body).reply_markup); }
   return new Response(JSON.stringify({ ok: true, result: { message_id: ++mid } }), { headers: { "Content-Type": "application/json" } });
 };
 const kv = new Map();
@@ -27,6 +27,21 @@ const hook = (env, text, secret = "s", chat = 7) => worker.fetch(new Request("ht
 
 assert.equal((await hook(base, "/week", "wrong")).status, 403);
 await hook(base, "/week", "s", 999); assert.equal(sent.length, 0); // other chats are ignored
+
+// /website: the bot makes a read token in its own storage and replies with a link that carries it after "#"
+await hook({ ...base, PUBLIC_URL: "https://weekly-net.example.workers.dev/" }, "/website");
+const linkTok = kv.get("finance_link_token");
+assert.match(linkTok, /^[0-9a-f]{48}$/);
+assert.match(sent.at(-1), new RegExp(linkTok));
+assert.equal(markups.at(-1).inline_keyboard[0][0].url,
+  `https://imuminov.github.io/Elevation-profile/#bot=${encodeURIComponent("https://weekly-net.example.workers.dev")}&token=${linkTok}`);
+const rd = await worker.fetch(new Request("https://bot.workers.dev/finance-read/state", { headers: { Authorization: `Bearer ${linkTok}` } }), base);
+assert.equal(rd.status, 200);
+await hook({ ...base, PUBLIC_URL: "https://weekly-net.example.workers.dev" }, "/website");
+assert.notEqual(kv.get("finance_link_token"), linkTok); // a new link replaces the old token
+const before = [kv.get("finance_link_token"), sent.length];
+await hook({ ...base, PUBLIC_URL: "https://weekly-net.example.workers.dev" }, "/website", "s", 999); // a stranger gets no link
+assert.deepEqual([kv.get("finance_link_token"), sent.length], before);
 
 // KV writer (the bot)
 await hook(base, LOAD("K1")); assert.match(sent.at(-1), /Load K1/); assert.equal(kvLoads(), 1);
