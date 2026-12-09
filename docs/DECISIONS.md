@@ -38,5 +38,5 @@ is now that bot. Judgment calls:
   `WRITER` must stay `kv`; with `d1` only typed text reaches the ledger (no buttons, no PDFs). Porting it is the next step
   before any cutover.
 - **Owner lock** is weekly-net's: `ALLOWED_CHAT_ID` if set, else the first chat that writes (stored in KV `owner`).
-- **Storage**: `load-profit-bot` keeps its own KV namespace; weekly-net's data is copied by hand (README, "Moving from weekly-net"),
-  so the two Workers never write the same key.
+- **Worker and storage** (corrected the same day): the Cloudflare Worker running this repository is the existing
+  `weekly-net` one, so `wrangler.toml` uses that name (builds fail otherwise) and binds its KV namespace by id; no data is copied.

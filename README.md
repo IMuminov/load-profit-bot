@@ -40,18 +40,18 @@ Weeks run Monday–Sunday by themselves. Runs free on a Cloudflare Worker. Data 
 
 ### From a phone (no computer)
 1. Elevation Profile → Finance → *Connect your Telegram bot* → **Create a token** (it is copied).
-2. dash.cloudflare.com → Workers & Pages → `load-profit-bot` → Settings → Variables and Secrets → Add →
+2. dash.cloudflare.com → Workers & Pages → `weekly-net` → Settings → Variables and Secrets → Add →
    type **Secret**, name `FINANCE_READ_TOKEN`, paste → Deploy.
 3. Same page → Settings → Build → **Connect** → GitHub → repository `load-profit-bot`, branch
    `claude/laughing-mayer-l6uhqb` → Connect. Cloudflare builds and deploys it (Deployments tab).
-4. Back in Finance, enter the Worker address (Settings → Domains & Routes, `…workers.dev`) and tap **Connect**.
+4. Back in Finance, enter the Worker address `https://weekly-net.imuminov1-618.workers.dev` and tap **Connect**.
 
 ### From a computer
 1. `openssl rand -hex 32` and copy the result.
 2. `npx wrangler secret put FINANCE_READ_TOKEN` and paste it.
 3. `npx wrangler deploy`.
 4. In Elevation Profile open Finance → *Connect your Telegram bot*, enter the Worker address
-   (e.g. `https://load-profit-bot.<you>.workers.dev`) and the token.
+   (`https://weekly-net.imuminov1-618.workers.dev`) and the token.
 
 The endpoint `GET /finance-read/state` is read-only, needs the token, and only allows browser requests from
 `FINANCE_ALLOWED_ORIGINS` (wrangler.toml). Rotate the token by putting a new secret.
@@ -86,23 +86,12 @@ by the Worker itself every minute from `PUBLIC_URL` and the `WEBHOOK_SECRET`
 secret), and each costs 1 write; a PDF 2 more. If the webhook can't be used the
 bot polls every minute instead (slower, 2 writes a message).
 
-## Moving from weekly-net
+## The Worker is called weekly-net
 
-Until now the full-featured bot ran as a separate Worker, `weekly-net`, with its own KV storage. Its data does
-**not** move by itself. Do this once, in order:
+The code is in this repository (`load-profit-bot`), but the Cloudflare Worker that runs it kept its first name,
+**`weekly-net`**: address `https://weekly-net.imuminov1-618.workers.dev`, connected to this repository's `main` branch.
+`wrangler.toml` therefore says `name = "weekly-net"` (Cloudflare's GitHub builds fail when the names differ) and binds
+weekly-net's existing KV storage, so the loads stay where they are and nothing has to be copied.
 
-1. **Back up both.** Cloudflare dashboard → Storage & Databases → KV. Open the `weekly-net` namespace
-   (id `e4771b15e4af43d48f4ec67be61a2d12`) and the `load-profit-bot` one; copy the value of the key `state` from each
-   into a safe place (not this repository). From a computer:
-   `npx wrangler kv key get state --namespace-id <id> --remote > state-<name>.json`.
-2. **Stop weekly-net.** Workers & Pages → `weekly-net` → Settings → Triggers: delete the every-minute cron (or delete the
-   Worker). If both Workers run with the same bot token, each sets Telegram's webhook to itself every minute.
-3. **Copy the data.** In the `load-profit-bot` namespace, set key `state` to weekly-net's value (and `owner`, if
-   weekly-net has one; otherwise the first person to message the bot becomes its owner, or set `ALLOWED_CHAT_ID`).
-   From a computer: `npx wrangler kv key put state --namespace-id <load-profit-bot id> --remote --path state-weekly-net.json`.
-4. **Secrets.** On `load-profit-bot`: `BOT_TOKEN` (the bot you use), `WEBHOOK_SECRET`, optionally `ORS_KEY`,
-   `FINANCE_READ_TOKEN`. Deploy. Within a minute the Worker points Telegram at itself; `/status` shows it.
-5. Check in Telegram: 📊 Week, 📈 Totals and `/history` show what weekly-net showed.
-
-If `load-profit-bot`'s own KV already had weeks in the original format, they are kept: the bot converts them on first
+If the storage ever holds weeks in the original format, they are kept: the bot converts them on first
 use (closed weeks stay as totals in `/history`; open-week loads are filed by pickup date).
