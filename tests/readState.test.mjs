@@ -38,6 +38,8 @@ stored = state;
 assert.equal((await call({ headers: { Authorization: "Bearer wrong", Origin: pages } })).status, 401);
 assert.equal((await call({ headers: { Origin: pages } })).status, 401);
 assert.equal((await call({ headers: { Authorization: `Bearer ${TOKEN}` } }, { STATE, FINANCE_READ_TOKEN: "short" })).status, 503);
+assert.match((await (await call({ headers: { Authorization: `Bearer ${TOKEN}` } }, { STATE, FINANCE_READ_TOKEN: "short" })).json()).message, /only 5 characters/);
+assert.match((await (await call({ headers: { Authorization: `Bearer ${TOKEN}` } }, { STATE })).json()).message, /has no FINANCE_READ_TOKEN/);
 assert.equal((await call({ headers: { Authorization: `Bearer ${TOKEN}` } }, { STATE })).status, 503);
 // other sites get no CORS permission, so a browser on them cannot read the response
 r = await call({ headers: { Authorization: `Bearer ${TOKEN}`, Origin: "https://evil.example" } });
