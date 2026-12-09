@@ -37,6 +37,16 @@ Finance page of Elevation Profile (`/api/finance`). See `docs/CUTOVER.md`, `docs
    From now on only you can use the bot.
 
 ## Show the bot's data in Elevation Profile → Finance
+
+### From a phone (no computer)
+1. Elevation Profile → Finance → *Connect your Telegram bot* → **Create a token** (it is copied).
+2. dash.cloudflare.com → Workers & Pages → `load-profit-bot` → Settings → Variables and Secrets → Add →
+   type **Secret**, name `FINANCE_READ_TOKEN`, paste → Deploy.
+3. Same page → Settings → Build → **Connect** → GitHub → repository `load-profit-bot`, branch
+   `claude/laughing-mayer-l6uhqb` → Connect. Cloudflare builds and deploys it (Deployments tab).
+4. Back in Finance, enter the Worker address (Settings → Domains & Routes, `…workers.dev`) and tap **Connect**.
+
+### From a computer
 1. `openssl rand -hex 32` and copy the result.
 2. `npx wrangler secret put FINANCE_READ_TOKEN` and paste it.
 3. `npx wrangler deploy`.

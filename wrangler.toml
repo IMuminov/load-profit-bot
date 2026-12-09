@@ -1,6 +1,7 @@
 name = "load-profit-bot"
 main = "src/worker.js"
 compatibility_date = "2026-01-01"
+keep_vars = true   # never drop variables set in the Cloudflare dashboard on deploy
 
 # The bot's data (one KV key). The Finance page reads it through GET /finance-read/state (needs FINANCE_READ_TOKEN).
 [[kv_namespaces]]
