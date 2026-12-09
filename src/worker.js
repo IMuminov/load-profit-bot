@@ -5,6 +5,9 @@ import { handleFinance, isFinanceHost } from "./finance/api.js";
 import { processUpdate as ledgerUpdate, ConflictError } from "./ledger/telegram.js";
 import { readState, READ_PATH } from "./finance/readState.js";
 
+// Shown on /status, so it is easy to see which version Cloudflare is running.
+const VERSION = "2026-12-09 merged bot (calendar weeks + Finance read)";
+
 async function tg(env, method, body) {
   const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
     method: "POST",
@@ -62,7 +65,7 @@ async function removeMenu(env) {
 
 // GET /status: what is set up and what Telegram last reported. Shows no secret values.
 async function status(env, origin) {
-  const L = ["Worker is running."];
+  const L = ["Worker is running.", "Version: " + VERSION];
   L.push("BOT_TOKEN: " + (env.BOT_TOKEN ? "set" : "MISSING"));
   L.push("WEBHOOK_SECRET: " + (env.WEBHOOK_SECRET ? "set" : "MISSING"));
   const owner = env.ALLOWED_CHAT_ID || (env.STATE && typeof env.STATE.get === "function" ? await env.STATE.get("owner") : null);

@@ -53,4 +53,5 @@ assert.equal(await (await get("fin.test")).text(), "<html>app</html>");
 assert.equal(await (await get("bot.workers.dev")).text(), "ok");
 assert.deepEqual(assets, ["fin.test"]);
 assert.match(await (await worker.fetch(new Request("https://bot.workers.dev/status"), { ...env, BOT_TOKEN: "" })).text(), /WRITER: d1/);
+assert.match(await (await worker.fetch(new Request("https://bot.workers.dev/status"), { ...env, BOT_TOKEN: "" })).text(), /^Worker is running\.\nVersion: /);
 console.log("worker tests passed");
