@@ -151,3 +151,15 @@ assert.equal(after.totals.net_cents, netBefore - 1234 - 201000 - 25000);
   assert.equal(m.legacy.excluded_from_totals, true);
 }
 console.log("api tests passed");
+{
+  const g = await rig();
+  await g.tg("/set mpg 8.5"); await g.tg(LOAD("G1", 100)); await g.tg("500");
+  const rev = (await g.api("GET", "transactions?kind=week&group=revenue")).body.items;
+  assert.deepEqual(rev.map((e) => e.category), ["freight_revenue"]);
+  const dep = (await g.api("GET", "transactions?kind=week&group=deposits")).body.items;
+  assert.deepEqual(dep.map((e) => e.category), ["deposit"]); // deposits are separate from operating expenses
+  const exp = (await g.api("GET", "transactions?kind=week&group=expenses")).body.items;
+  assert.ok(exp.length > 0 && exp.every((e) => e.category !== "deposit" && e.category !== "freight_revenue"));
+  assert.equal((await g.api("GET", "transactions?kind=week&group=zzz")).status, 400);
+}
+console.log("group filter ok");

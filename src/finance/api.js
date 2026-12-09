@@ -24,11 +24,13 @@ async function periodFrom(db, S, url, now) {
 function filtersFrom(q) {
   const category = q.get("category");
   if (category && !CATEGORIES.includes(category)) throw new ApiError(400, "bad_request", "unknown category");
+  const group = q.get("group");
+  if (group && !["revenue", "expenses", "deposits"].includes(group)) throw new ApiError(400, "bad_request", "unknown group");
   const status = q.get("status");
   if (status && !["estimated", "actual"].includes(status)) throw new ApiError(400, "bad_request", "status must be estimated or actual");
   const search = q.get("q");
   if (search && search.length > 80) throw new ApiError(400, "bad_request", "q too long");
-  return { category, status, q: search, counted: q.get("counted") == null ? null : q.get("counted") === "1" };
+  return { category, group, status, q: search, counted: q.get("counted") == null ? null : q.get("counted") === "1" };
 }
 
 async function route(req, env, now, actor) {

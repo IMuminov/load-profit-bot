@@ -1,5 +1,5 @@
 // Read side of the Finance API. All aggregation goes through src/ledger/aggregate.js (same as Telegram).
-import { weekLedger, summarize, REVENUE_CATS } from "../ledger/aggregate.js";
+import { weekLedger, summarize, REVENUE_CATS, EXPENSE_CATS, DEPOSIT_CATS } from "../ledger/aggregate.js";
 import { addDays, isIsoDate, monthRange, dateInTz } from "../ledger/dates.js";
 import { ApiError } from "./http.js";
 
@@ -95,11 +95,12 @@ export function decorateLoads(loads, entries) {
   });
 }
 
+export const GROUPS = { revenue: REVENUE_CATS, expenses: EXPENSE_CATS, deposits: DEPOSIT_CATS };
 const like = (s) => String(s || "").toLowerCase();
 export function filterEntries(entries, f) {
   const q = f.q ? like(f.q) : null;
   return entries.filter((e) =>
-    (!f.category || e.category === f.category) && (!f.status || e.status === f.status) &&
+    (!f.category || e.category === f.category) && (!f.group || GROUPS[f.group].includes(e.category)) && (!f.status || e.status === f.status) &&
     (f.counted == null || e.counted === f.counted) &&
     (!q || [e.description, e.load_ref, e.broker, e.category].some((x) => like(x).includes(q))));
 }

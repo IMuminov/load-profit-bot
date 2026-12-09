@@ -2,7 +2,8 @@
 
 Forward a broker load message to the bot. It reads the load number, zips and miles,
 asks for the rate, and keeps the week's net profit (same math as the web calculator).
-Runs free on a Cloudflare Worker; data lives in one KV key.
+Runs free on a Cloudflare Worker. Data lives in one KV key (legacy writer) or in Cloudflare D1 (`WRITER=d1`), which also backs the
+Finance page of Elevation Profile (`/api/finance`). See `docs/CUTOVER.md`, `docs/LIVE-DATA-FORMAT.md`, `docs/DECISIONS.md`.
 
 ## Deploy (about 10 minutes)
 
@@ -46,4 +47,5 @@ load fields and weekly totals in KV. It ignores attachments such as PDFs.
 
 ## Dev
 
-`npm test` runs the parser and calculation tests (no network).
+`npm test` runs the parser/calculation tests plus the D1 importer, Telegram, Finance API and Worker tests (SQLite stands in for D1; no network).
+A rate reply goes to the load you *reply to* (not just the newest one); `/rate N [LOAD]` also accepts a load number.
