@@ -2,6 +2,7 @@ import { handle, normalize } from "./bot.js";
 import { zipMiles } from "./ors.js";
 import { handleFinance, isFinanceHost } from "./finance/api.js";
 import { processUpdate, ConflictError } from "./ledger/telegram.js";
+import { readState, READ_PATH } from "./finance/readState.js";
 
 async function tg(env, method, body) {
   const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
@@ -20,6 +21,7 @@ async function status(env, origin) {
   L.push("WEBHOOK_SECRET: " + (env.WEBHOOK_SECRET ? "set" : "MISSING"));
   L.push("ALLOWED_CHAT_ID: " + (env.ALLOWED_CHAT_ID ? "set (private)" : "not set yet (bot answers anyone with their chat id)"));
   L.push("WRITER: " + writerOf(env) + (env.DB ? " (D1 bound)" : " (no D1)"));
+  L.push("FINANCE_READ_TOKEN: " + (env.FINANCE_READ_TOKEN ? (env.FINANCE_READ_TOKEN.length >= 32 ? "set" : "TOO SHORT (need 32+ characters)") : "not set (Finance page cannot read)"));
   L.push("STATE storage: " + (env.STATE && typeof env.STATE.get === "function" ? "connected" : "MISSING (add a KV binding named STATE)"));
   if (env.BOT_TOKEN) {
     const me = await tg(env, "getMe");
@@ -61,6 +63,7 @@ async function viaD1(env, update, msg) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
+    if (url.pathname === READ_PATH) return readState(req, env);
     const fin = await handleFinance(req, env);
     if (fin) return fin;
     // the Finance frontend is served only on the owner hostname (which Cloudflare Access protects)

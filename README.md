@@ -36,6 +36,16 @@ Finance page of Elevation Profile (`/api/finance`). See `docs/CUTOVER.md`, `docs
    ```
    From now on only you can use the bot.
 
+## Show the bot's data in Elevation Profile → Finance
+1. `openssl rand -hex 32` and copy the result.
+2. `npx wrangler secret put FINANCE_READ_TOKEN` and paste it.
+3. `npx wrangler deploy`.
+4. In Elevation Profile open Finance → *Connect your Telegram bot*, enter the Worker address
+   (e.g. `https://load-profit-bot.<you>.workers.dev`) and the token.
+
+The endpoint `GET /finance-read/state` is read-only, needs the token, and only allows browser requests from
+`FINANCE_ALLOWED_ORIGINS` (wrangler.toml). Rotate the token by putting a new secret.
+
 ## Use
 
 Forward a load, reply with the rate. `/help` lists everything:

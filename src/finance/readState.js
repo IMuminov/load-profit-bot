@@ -1,0 +1,34 @@
+// GET /finance-read/state — read-only copy of the bot's stored state for the Finance page on GitHub Pages.
+// Bearer token (FINANCE_READ_TOKEN secret, ≥ 32 chars) + CORS only for allowed origins. No writes, no caching.
+const DEFAULT_ORIGINS = "https://imuminov.github.io";
+export const READ_PATH = "/finance-read/state";
+
+const allowed = (env) => (env.FINANCE_ALLOWED_ORIGINS || DEFAULT_ORIGINS).split(",").map((s) => s.trim()).filter(Boolean);
+
+function cors(req, env) {
+  const origin = req.headers.get("Origin");
+  if (!origin || !allowed(env).includes(origin)) return {};
+  return { "Access-Control-Allow-Origin": origin, "Vary": "Origin", "Access-Control-Allow-Headers": "Authorization", "Access-Control-Allow-Methods": "GET", "Access-Control-Max-Age": "600" };
+}
+
+function sameToken(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+export async function readState(req, env) {
+  const c = cors(req, env);
+  const res = (body, status = 200) => new Response(JSON.stringify(body), {
+    status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", ...c },
+  });
+  if (req.method === "OPTIONS") return new Response(null, { status: c["Access-Control-Allow-Origin"] ? 204 : 403, headers: c });
+  if (req.method !== "GET") return res({ error: "method_not_allowed" }, 405);
+  if (!env.FINANCE_READ_TOKEN || env.FINANCE_READ_TOKEN.length < 32) return res({ error: "not_configured", message: "Set the FINANCE_READ_TOKEN secret (32+ characters) and deploy." }, 503);
+  const auth = req.headers.get("Authorization") || "";
+  if (!sameToken(auth.replace(/^Bearer\s+/i, ""), env.FINANCE_READ_TOKEN)) return res({ error: "unauthorized", message: "Wrong read token" }, 401);
+  if (!env.STATE || typeof env.STATE.get !== "function") return res({ error: "no_storage", message: "KV binding STATE is missing" }, 503);
+  const state = await env.STATE.get("state", "json");
+  return res({ state: state || null, writer: env.WRITER || "kv", read_at: new Date().toISOString() });
+}

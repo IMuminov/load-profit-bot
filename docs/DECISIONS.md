@@ -16,3 +16,9 @@
 | 2026-12-09 | 3 | Open-week fixed costs/deposit are derived (estimated) at read time and materialized at `/newweek`; a new empty week therefore shows its own fixed costs, as the legacy `/week` does. | Same numbers as the legacy bot; no stored rows to drift when `/set` changes. |
 | 2026-12-09 | 3 | Finance API write endpoints use per-record revisions (`write_token` guard) and answer 409 with the current record; manual expenses take an idempotency key. | Brief: auditable edits and clear conflicts; safe double-submit. |
 | 2026-12-09 | 3 | Frontend assets are served by the Worker (`run_worker_first`) and only on `FINANCE_HOST`. | Keeps the owner-only hostname the single door; `workers.dev` returns the inert "ok". |
+
+### 2026-12-09 — Read-only state endpoint for Elevation Profile
+`GET /finance-read/state` returns the stored KV state to the Finance page.
+Bearer token `FINANCE_READ_TOKEN` (≥ 32 chars, constant-time compare), CORS limited to
+`FINANCE_ALLOWED_ORIGINS`, `Cache-Control: no-store`, GET/OPTIONS only. Interim until Cloudflare Access is set up;
+the token lives on the owner's device, not in any repo or bundle.
