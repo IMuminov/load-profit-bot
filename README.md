@@ -2,8 +2,8 @@
 
 Forward a broker load message to the bot. It reads the load number, zips and miles,
 asks for the rate, and keeps the week's net profit (same math as the web calculator).
-Runs free on a Cloudflare Worker. Data lives in one KV key (legacy writer) or in Cloudflare D1 (`WRITER=d1`), which also backs the
-Finance page of Elevation Profile (`/api/finance`). See `docs/CUTOVER.md`, `docs/LIVE-DATA-FORMAT.md`, `docs/DECISIONS.md`.
+Weeks run Monday–Sunday by themselves. Runs free on a Cloudflare Worker. Data lives in one KV key; Cloudflare D1
+(`WRITER=d1`, not ready yet, see Dev) will later back the Finance page of Elevation Profile (`/api/finance`). See `docs/CUTOVER.md`, `docs/LIVE-DATA-FORMAT.md`, `docs/DECISIONS.md`.
 
 ## Deploy (about 10 minutes)
 
@@ -58,14 +58,51 @@ The endpoint `GET /finance-read/state` is read-only, needs the token, and only a
 
 ## Use
 
-Forward a load, reply with the rate. `/help` lists everything:
-`/week`, `/days 3`, `/deposit off`, `/rate`, `/miles`, `/remove`, `/newweek`, `/history`, `/set`, `/fixed`.
+Forward a load, reply with the rate. Everything else is buttons:
+📊 Week, 💰 Profit, 🗓 Month, 📈 Totals, and ⚙️ Settings — fixed costs (change, add,
+remove, "by days worked" on/off), MPG, fuel price, company share, truck mileage,
+deposit, which date decides the week, home zip. Tap − / + or "✏️ Type" a value.
 
-Closed-week summaries are retained without a fixed week limit. Use `/history` for
-the most recent 10 weeks and `/history 2` for the next page. The bot stores text-derived
-load fields and weekly totals in KV. It ignores attachments such as PDFs.
+The bot registers no command list, so Telegram shows no "Menu" button. Typed
+commands (`/help` lists them) still work for anyone who wants them.
+
+Every week is kept (no week limit). `/history` lists the 10 most recent weeks, `/history 2` the next page.
+Forward a rate confirmation PDF and the bot reads the rate from it. Data lives in one KV key.
 
 ## Dev
 
-`npm test` runs the parser/calculation tests plus the D1 importer, Telegram, Finance API and Worker tests (SQLite stands in for D1; no network).
-A rate reply goes to the load you *reply to* (not just the newest one); `/rate N [LOAD]` also accepts a load number.
+`npm test` runs the bot's parser/calculation/button tests, the original bot's tests (`test-legacy.mjs`), and the D1 importer,
+Telegram, Finance API and Worker tests (SQLite stands in for D1; no network).
+
+`src/bot.js` is the live bot (calendar weeks, buttons, PDF rates; merged from the `weekly-net` repository).
+`src/ledger/legacy-bot.js` is the original one-open-week bot, kept because the D1 ledger, its importer and its tests follow
+it. **Keep `WRITER = "kv"`** until the ledger is ported to calendar weeks; `docs/CUTOVER.md` must not be run before that.
+
+## Free-plan limits
+
+Cloudflare's free plan allows 1,000 storage (KV) writes a day (reset 00:00 UTC).
+The bot writes nothing while idle. Messages arrive by webhook (instantly; set up
+by the Worker itself every minute from `PUBLIC_URL` and the `WEBHOOK_SECRET`
+secret), and each costs 1 write; a PDF 2 more. If the webhook can't be used the
+bot polls every minute instead (slower, 2 writes a message).
+
+## Moving from weekly-net
+
+Until now the full-featured bot ran as a separate Worker, `weekly-net`, with its own KV storage. Its data does
+**not** move by itself. Do this once, in order:
+
+1. **Back up both.** Cloudflare dashboard → Storage & Databases → KV. Open the `weekly-net` namespace
+   (id `e4771b15e4af43d48f4ec67be61a2d12`) and the `load-profit-bot` one; copy the value of the key `state` from each
+   into a safe place (not this repository). From a computer:
+   `npx wrangler kv key get state --namespace-id <id> --remote > state-<name>.json`.
+2. **Stop weekly-net.** Workers & Pages → `weekly-net` → Settings → Triggers: delete the every-minute cron (or delete the
+   Worker). If both Workers run with the same bot token, each sets Telegram's webhook to itself every minute.
+3. **Copy the data.** In the `load-profit-bot` namespace, set key `state` to weekly-net's value (and `owner`, if
+   weekly-net has one; otherwise the first person to message the bot becomes its owner, or set `ALLOWED_CHAT_ID`).
+   From a computer: `npx wrangler kv key put state --namespace-id <load-profit-bot id> --remote --path state-weekly-net.json`.
+4. **Secrets.** On `load-profit-bot`: `BOT_TOKEN` (the bot you use), `WEBHOOK_SECRET`, optionally `ORS_KEY`,
+   `FINANCE_READ_TOKEN`. Deploy. Within a minute the Worker points Telegram at itself; `/status` shows it.
+5. Check in Telegram: 📊 Week, 📈 Totals and `/history` show what weekly-net showed.
+
+If `load-profit-bot`'s own KV already had weeks in the original format, they are kept: the bot converts them on first
+use (closed weeks stay as totals in `/history`; open-week loads are filed by pickup date).

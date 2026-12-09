@@ -22,3 +22,21 @@
 Bearer token `FINANCE_READ_TOKEN` (≥ 32 chars, constant-time compare), CORS limited to
 `FINANCE_ALLOWED_ORIGINS`, `Cache-Control: no-store`, GET/OPTIONS only. Interim until Cloudflare Access is set up;
 the token lives on the owner's device, not in any repo or bundle.
+
+### 2026-12-09 — Merged the weekly-net bot (calendar weeks, buttons, PDF rates)
+The owner's day-to-day bot was the separate `weekly-net` repository/Worker. Its history is merged here and `src/bot.js`
+is now that bot. Judgment calls:
+- **Data shape** is weekly-net's: every calendar week (Mon–Sun) in `weeks`, keyed by its Monday. The original
+  `history` (closed-week totals) is **kept** (weekly-net deleted it on load) and shown by `/history`.
+- **No week limit**: weekly-net kept 60 weeks; the owner's 2026-12-09 change here retained all closed weeks, so nothing is pruned.
+- **Original-format data** (one open week, no dates) is converted on first use: each load goes to the week of its
+  pickup (else delivery) date, or the week after the last closed one; that week takes the old `days`/`depositOn`.
+- **`/history [page]`**: calendar weeks with loads plus the old totals, newest first, 10 per page (both bots' versions combined).
+- **Finance page feed** (`/finance-read/state`) sends the page's existing one-open-week shape (`src/finance/legacyView.js`):
+  weeks before the current one become closed totals, the current and later weeks the open week. The page needs no change.
+- **D1 ledger not ported.** `src/ledger/*` and its importer follow the original bot, kept as `src/ledger/legacy-bot.js`.
+  `WRITER` must stay `kv`; with `d1` only typed text reaches the ledger (no buttons, no PDFs). Porting it is the next step
+  before any cutover.
+- **Owner lock** is weekly-net's: `ALLOWED_CHAT_ID` if set, else the first chat that writes (stored in KV `owner`).
+- **Storage**: `load-profit-bot` keeps its own KV namespace; weekly-net's data is copied by hand (README, "Moving from weekly-net"),
+  so the two Workers never write the same key.

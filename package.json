@@ -2,7 +2,7 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "test": "node test.mjs && node --no-warnings --test tests/*.test.mjs",
+    "test": "node test.mjs && node test-legacy.mjs && node --no-warnings --test tests/*.test.mjs",
     "baseline": "node scripts/baseline.mjs",
     "import:kv": "node scripts/import-kv.mjs",
     "build:site": "rm -rf site && mkdir site && cp -r ../Elevation-profile/dist/. site/ && echo built site/",

@@ -2,7 +2,7 @@
 import { calcWeek } from "../calc.js";
 import { dateInTz, addDays, isIsoDate, parseLoadDate, DEFAULT_TZ } from "./dates.js";
 import { toCents } from "./money.js";
-import { normalize } from "../bot.js";
+import { normalize } from "./legacy-bot.js";
 import { weekLedger } from "./aggregate.js";
 import { LEDGER_DEFAULTS } from "./settings.js";
 

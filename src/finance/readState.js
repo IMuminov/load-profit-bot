@@ -1,5 +1,7 @@
-// GET /finance-read/state — read-only copy of the bot's stored state for the Finance page on GitHub Pages.
+// GET /finance-read/state — read-only copy of the bot's stored state (in the page's one-open-week shape, see legacyView.js) for the Finance page on GitHub Pages.
 // Bearer token (FINANCE_READ_TOKEN secret, ≥ 32 chars) + CORS only for allowed origins. No writes, no caching.
+import { legacyView } from "./legacyView.js";
+
 const DEFAULT_ORIGINS = "https://imuminov.github.io";
 export const READ_PATH = "/finance-read/state";
 
@@ -30,5 +32,5 @@ export async function readState(req, env) {
   if (!sameToken(auth.replace(/^Bearer\s+/i, ""), env.FINANCE_READ_TOKEN)) return res({ error: "unauthorized", message: "Wrong read token" }, 401);
   if (!env.STATE || typeof env.STATE.get !== "function") return res({ error: "no_storage", message: "KV binding STATE is missing" }, 503);
   const state = await env.STATE.get("state", "json");
-  return res({ state: state || null, writer: env.WRITER || "kv", read_at: new Date().toISOString() });
+  return res({ state: legacyView(state), writer: env.WRITER || "kv", read_at: new Date().toISOString() });
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createD1 } from "./d1.mjs";
 import { processUpdate, ConflictError } from "../src/ledger/telegram.js";
-import { handle, newState } from "../src/bot.js";
+import { handle, newState } from "../src/ledger/legacy-bot.js";
 
 const LOAD = (no, miles = 870) => `Broker: TRAFFIX
 

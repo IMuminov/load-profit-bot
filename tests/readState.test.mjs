@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import worker from "../src/worker.js";
+import { weekStart, addDays } from "../src/bot.js";
 
 const TOKEN = "t".repeat(40);
 const state = { settings: { mpg: 8.5 }, week: { loads: [{ loadNo: "A1", rate: 2400, miles: 870 }] }, history: [] };
-const STATE = { get: async () => state, put: async () => { throw new Error("must not write"); } };
+let stored = state;
+const STATE = { get: async () => stored, put: async () => { throw new Error("must not write"); } };
 const env = { STATE, FINANCE_READ_TOKEN: TOKEN };
 const call = (init = {}, e = env) => worker.fetch(new Request("https://bot.example.workers.dev/finance-read/state", init), e);
 const pages = "https://imuminov.github.io";
@@ -12,7 +14,26 @@ let r = await call({ headers: { Authorization: `Bearer ${TOKEN}`, Origin: pages 
 assert.equal(r.status, 200);
 assert.equal(r.headers.get("Access-Control-Allow-Origin"), pages);
 assert.equal(r.headers.get("Cache-Control"), "no-store");
-assert.deepEqual((await r.json()).state, state);
+// the original one-open-week format still reads the same
+let got = (await r.json()).state;
+assert.deepEqual(got.week.loads.map((l) => [l.loadNo, l.rate, l.miles]), [["A1", 2400, 870]]);
+assert.deepEqual(got.history, []);
+assert.equal(got.settings.mpg, 8.5);
+
+// calendar weeks are sent in the same shape: earlier weeks as closed totals, this week as the open week
+const cur = weekStart(new Date(), "America/New_York"), prev = addDays(cur, -7);
+const load = (loadNo, rate, miles) => ({ key: "N:" + loadNo, loadNo, rate, miles, from: "07097", to: "19103", pu: null, del: null, date: null });
+stored = {
+  settings: { mpg: 8.5, fixed: [] },
+  weeks: { [prev]: { start: prev, days: 7, depositOn: false, loads: [load("P1", 1000, 500)] }, [cur]: { start: cur, days: 5, depositOn: true, loads: [load("C1", 2000, 900)] } },
+  history: [{ date: "2026-11-01", loads: 2, miles: 1200, gross: 3000, net: 900 }],
+};
+got = (await (await call({ headers: { Authorization: `Bearer ${TOKEN}` } })).json()).state;
+assert.deepEqual(got.history.map((h) => [h.date, h.loads, h.gross]), [["2026-11-01", 2, 3000], [addDays(prev, 6), 1, 1000]]);
+assert.equal(got.history[1].net, 1000 - 120 - 45 - (500 / 8.5) * 4.3); // share 12%, truck $0.09/mi, fuel; no fixed, no deposit
+assert.deepEqual(got.week.loads.map((l) => l.loadNo), ["C1"]);
+assert.deepEqual([got.week.days, got.week.depositOn], [5, true]);
+stored = state;
 
 assert.equal((await call({ headers: { Authorization: "Bearer wrong", Origin: pages } })).status, 401);
 assert.equal((await call({ headers: { Origin: pages } })).status, 401);

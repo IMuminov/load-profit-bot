@@ -1,5 +1,10 @@
 # Live data format (Workers KV, binding `STATE`, key `state`)
 
+> **Superseded for the live bot (2026-12-09).** Since the weekly-net merge the bot stores
+> `{ settings (+ tz, weekby), weeks: { "<Monday>": { start, days, depositOn, loads: [Load + key, date] } }, history,
+> lastWeek, lastLoad, pending, pendingRates, pendingSet, seen, undo, lastZip, trash, kbMsg }`; see `normalize` in `src/bot.js`.
+> Below is the original format, which the D1 importer still reads and the bot converts on first use.
+
 Inspected from `src/bot.js` (`newState`/`normalize`), `src/calc.js`, `src/parse.js`, `src/worker.js` at commit 91b4cc9.
 One JSON document holds everything. Fixtures with sanitized sample values live in `fixtures/`.
 

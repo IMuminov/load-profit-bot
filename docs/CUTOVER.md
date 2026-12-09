@@ -1,5 +1,9 @@
 # Finance: setup, staging, production cutover, rollback
 
+> **Do not run the cutover yet (2026-12-09).** The live bot now stores calendar weeks (merged from weekly-net), but the
+> D1 ledger, its importer and this runbook still follow the original one-open-week bot (`src/ledger/legacy-bot.js`).
+> Port the ledger first; see docs/DECISIONS.md.
+
 Nothing here has been run against a real Cloudflare account yet; every step needs the owner's Cloudflare and Telegram access.
 Tests (`npm test`) exercise the same SQL on SQLite and the Worker with stubbed Telegram.
 
