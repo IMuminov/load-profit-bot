@@ -16,8 +16,9 @@ export function deriveEntries(S, week, loads, stored, ctx) {
     posting_date: date, description: desc, status: "estimated", supersedes_id: null, source, source_id: null, voided_at: null, derived: true,
   });
   const fuelStored = new Set(stored.filter((e) => e.category === "fuel" && e.load_id && !e.voided_at).map((e) => e.load_id));
-  const grossCents = stored
-    .filter((e) => !e.voided_at && REVENUE_CATS.includes(e.category)).reduce((a, e) => a + e.amount_cents, 0);
+  // company share per load (week-level adjustments form their own group), so a load's net contribution is explainable
+  const groups = new Map();
+  for (const e of stored) if (!e.voided_at && REVENUE_CATS.includes(e.category)) groups.set(e.load_id || "", (groups.get(e.load_id || "") || 0) + e.amount_cents);
   const weekDate = ctx.weekDate;
   for (const l of live) {
     const date = l.delivery_date || weekDate;
@@ -27,7 +28,10 @@ export function deriveEntries(S, week, loads, stored, ctx) {
       out.push(mk(`fuel:${l.id}`, "fuel", toCents((miles / S.mpg) * S.fuel), date, `Fallback ${Math.round(miles)} mi ÷ ${S.mpg} mpg × $${S.fuel}/gal`, l.id, "fallback_mpg"));
     }
   }
-  if (grossCents && S.share) out.push(mk("share", "company_fee", Math.round((grossCents * S.share) / 100), ctx.endDate || weekDate, `Company ${S.share}%`, null, "system:settings"));
+  const dateOf = new Map(live.map((l) => [l.id, l.delivery_date || weekDate]));
+  for (const [loadId, gross] of groups) {
+    if (gross && S.share) out.push(mk(`share:${loadId || "week"}`, "company_fee", Math.round((gross * S.share) / 100), loadId ? dateOf.get(loadId) || weekDate : ctx.endDate || weekDate, `Company ${S.share}%`, loadId || null, "system:settings"));
+  }
   if (week.deposit_on) {
     const left = Math.max(0, S.cap - S.paid);
     const dep = Math.min(S.dep, left);

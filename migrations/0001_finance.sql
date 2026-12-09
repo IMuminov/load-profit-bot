@@ -8,7 +8,8 @@ CREATE TABLE bot_state (
   current_week_id TEXT,
   pending_kind TEXT CHECK (pending_kind IN ('miles','rate')),
   pending_load_id TEXT,
-  last_zip TEXT
+  last_zip TEXT,
+  last_token TEXT                -- set by each successful write; later statements in the batch are guarded on it
 );
 
 CREATE TABLE weeks (
@@ -31,7 +32,7 @@ CREATE TABLE loads (
   rate_cents INTEGER, status TEXT NOT NULL CHECK (status IN ('rate_pending','booked','void')),
   loaded_miles REAL, deadhead_miles REAL, miles REAL, miles_source TEXT,
   source TEXT NOT NULL, source_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
-  revision INTEGER NOT NULL DEFAULT 1
+  revision INTEGER NOT NULL DEFAULT 1, write_token TEXT
 );
 CREATE INDEX loads_week ON loads (week_id, seq);
 CREATE INDEX loads_delivery ON loads (delivery_date);
@@ -44,8 +45,9 @@ CREATE TABLE ledger_entries (
   status TEXT NOT NULL CHECK (status IN ('estimated','actual')),
   supersedes_id TEXT,            -- an actual that replaces an estimate
   source TEXT NOT NULL, source_id TEXT,
-  voided_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1
+  voided_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, write_token TEXT
 );
+CREATE UNIQUE INDEX entries_manual_idem ON ledger_entries (source_id) WHERE source = 'manual' AND source_id IS NOT NULL;
 CREATE INDEX entries_week ON ledger_entries (week_id, posting_date);
 CREATE INDEX entries_load ON ledger_entries (load_id);
 CREATE INDEX entries_date ON ledger_entries (posting_date, category);
