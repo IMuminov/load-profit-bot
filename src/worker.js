@@ -6,7 +6,7 @@ import { processUpdate as ledgerUpdate, ConflictError } from "./ledger/telegram.
 import { readState, readToken, tokenLookalikes, READ_PATH } from "./finance/readState.js";
 
 // Shown on /status, so it is easy to see which version Cloudflare is running.
-const VERSION = "2026-12-09d merged bot (calendar weeks + Finance read)";
+const VERSION = "2026-12-09e merged bot (calendar weeks + Finance read)";
 
 async function tg(env, method, body) {
   const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
