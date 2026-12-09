@@ -49,4 +49,10 @@ r = await call({ method: "OPTIONS", headers: { Origin: pages } });
 assert.equal(r.status, 204);
 assert.match(r.headers.get("Access-Control-Allow-Headers"), /Authorization/);
 assert.equal((await call({ method: "POST", headers: { Authorization: `Bearer ${TOKEN}` } })).status, 405);
+// a token saved with a trailing line break still works
+assert.equal((await call({ headers: { Authorization: `Bearer ${TOKEN}` } }, { STATE, FINANCE_READ_TOKEN: TOKEN + "\n" })).status, 200);
+// a near-miss name is pointed out (name only)
+const near = await call({ headers: { Authorization: `Bearer ${TOKEN}` } }, { STATE, "Finance_Read_Token": TOKEN });
+assert.equal(near.status, 503);
+assert.match((await near.json()).message, /"Finance_Read_Token".*exactly FINANCE_READ_TOKEN/);
 console.log("read-state tests passed");

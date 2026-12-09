@@ -3,10 +3,10 @@ import { zipMiles } from "./ors.js";
 import { readRateCon } from "./ratecon.js";
 import { handleFinance, isFinanceHost } from "./finance/api.js";
 import { processUpdate as ledgerUpdate, ConflictError } from "./ledger/telegram.js";
-import { readState, READ_PATH } from "./finance/readState.js";
+import { readState, readToken, tokenLookalikes, READ_PATH } from "./finance/readState.js";
 
 // Shown on /status, so it is easy to see which version Cloudflare is running.
-const VERSION = "2026-12-09c merged bot (calendar weeks + Finance read)";
+const VERSION = "2026-12-09d merged bot (calendar weeks + Finance read)";
 
 async function tg(env, method, body) {
   const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
@@ -72,7 +72,12 @@ async function status(env, origin) {
   L.push("Locked to owner: " + (owner ? "yes (private)" : "not yet - the first person to message the bot becomes the owner"));
   L.push("STATE storage: " + (env.STATE && typeof env.STATE.get === "function" ? "connected" : "MISSING (add a KV binding named STATE)"));
   L.push("WRITER: " + writerOf(env) + (env.DB ? " (D1 bound)" : " (no D1)"));
-  L.push("FINANCE_READ_TOKEN: " + (env.FINANCE_READ_TOKEN ? (env.FINANCE_READ_TOKEN.length >= 32 ? "set" : "TOO SHORT (need 32+ characters)") : "not set (Finance page cannot read)"));
+  const rt = readToken(env), near = tokenLookalikes(env);
+  L.push("FINANCE_READ_TOKEN: " + (rt ? (rt.length >= 32 ? "set (" + rt.length + " characters)" : "TOO SHORT (" + rt.length + " characters, need 32+)")
+    : near.length ? "not set - but found " + near.map((n) => '"' + n + '"').join(", ") + ": rename it to exactly FINANCE_READ_TOKEN"
+    : "not set (Finance page cannot read)"));
+  // Names only, never values: shows what this running Worker can see (build-only settings are not here).
+  L.push("Settings this Worker sees: " + (Object.keys(env).filter((k) => typeof env[k] === "string").sort().join(", ") || "none"));
   if (env.BOT_TOKEN) {
     const me = await tg(env, "getMe");
     L.push("Bot token valid: " + (me.ok ? "yes (@" + me.result.username + ")" : "NO - " + me.description));

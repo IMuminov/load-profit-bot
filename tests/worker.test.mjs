@@ -54,4 +54,10 @@ assert.equal(await (await get("bot.workers.dev")).text(), "ok");
 assert.deepEqual(assets, ["fin.test"]);
 assert.match(await (await worker.fetch(new Request("https://bot.workers.dev/status"), { ...env, BOT_TOKEN: "" })).text(), /WRITER: d1/);
 assert.match(await (await worker.fetch(new Request("https://bot.workers.dev/status"), { ...env, BOT_TOKEN: "" })).text(), /^Worker is running\.\nVersion: /);
+{
+  const st = await (await worker.fetch(new Request("https://bot.workers.dev/status"), { ...base, BOT_TOKEN: "", FINANCE_READ_TOKEN: "x".repeat(48) + " " })).text();
+  assert.match(st, /FINANCE_READ_TOKEN: set \(48 characters\)/);
+  assert.match(st, /Settings this Worker sees: .*FINANCE_HOST.*FINANCE_READ_TOKEN/);
+  assert.doesNotMatch(st, /xxxx/); // never a value
+}
 console.log("worker tests passed");

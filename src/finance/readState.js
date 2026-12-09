@@ -20,6 +20,13 @@ function sameToken(a, b) {
   return d === 0;
 }
 
+/** The read token as stored, without the spaces or line break a paste can add. */
+export const readToken = (env) => (typeof env.FINANCE_READ_TOKEN === "string" ? env.FINANCE_READ_TOKEN.trim() : "");
+
+/** Settings whose name is almost FINANCE_READ_TOKEN (other case, spaces, dashes): names only, never values. */
+export const tokenLookalikes = (env) => Object.keys(env).filter((k) => k !== "FINANCE_READ_TOKEN" &&
+  /^financereadtoken$/.test(k.toLowerCase().replace(/[^a-z]/g, "")));
+
 export async function readState(req, env) {
   const c = cors(req, env);
   const res = (body, status = 200) => new Response(JSON.stringify(body), {
@@ -27,11 +34,16 @@ export async function readState(req, env) {
   });
   if (req.method === "OPTIONS") return new Response(null, { status: c["Access-Control-Allow-Origin"] ? 204 : 403, headers: c });
   if (req.method !== "GET") return res({ error: "method_not_allowed" }, 405);
-  const t = env.FINANCE_READ_TOKEN;
-  if (!t) return res({ error: "not_configured", message: "The bot has no FINANCE_READ_TOKEN secret. Add it on this Worker in Cloudflare (Settings → Variables and Secrets, type Secret) and deploy." }, 503);
+  const t = readToken(env);
+  if (!t) {
+    const near = tokenLookalikes(env);
+    return res({ error: "not_configured", message: near.length
+      ? `The bot has a setting named ${near.map((n) => `"${n}"`).join(", ")}, but it must be named exactly FINANCE_READ_TOKEN. Rename it in Cloudflare and deploy.`
+      : "The bot has no FINANCE_READ_TOKEN secret. Add it on this Worker in Cloudflare (Settings → Variables and Secrets, type Secret, not under Build) and deploy." }, 503);
+  }
   if (t.length < 32) return res({ error: "not_configured", message: `The bot's FINANCE_READ_TOKEN is only ${t.length} characters; it needs 32 or more. Paste the whole token again in Cloudflare and deploy.` }, 503);
-  const auth = req.headers.get("Authorization") || "";
-  if (!sameToken(auth.replace(/^Bearer\s+/i, ""), env.FINANCE_READ_TOKEN)) return res({ error: "unauthorized", message: "Wrong read token" }, 401);
+  const auth = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (!sameToken(auth, t)) return res({ error: "unauthorized", message: "Wrong read token" }, 401);
   if (!env.STATE || typeof env.STATE.get !== "function") return res({ error: "no_storage", message: "KV binding STATE is missing" }, 503);
   const state = await env.STATE.get("state", "json");
   return res({ state: legacyView(state), writer: env.WRITER || "kv", read_at: new Date().toISOString() });
