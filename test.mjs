@@ -82,4 +82,19 @@ assert.equal(r.state.pending, "miles");
 r = await handle("870", r.state);
 assert.equal(r.state.pending, "rate");
 
+// Preserve more than five years of existing summaries when closing a week.
+st = newState();
+st.history = Array.from({ length: 260 }, (_, i) => ({
+  date: `week ${i + 1}`, loads: 1, miles: 50, gross: 100, net: 50,
+}));
+r = await handle("/newweek", st);
+assert.equal(r.state.history.length, 261);
+assert.equal(r.state.history[0].date, "week 1");
+assert.match((await handle("/history", st)).reply, /page 1\/27/);
+assert.match((await handle("/history 2", st)).reply, /week 251:/);
+assert.match((await handle("/history 27", st)).reply, /week 1:/);
+assert.match((await handle("/history 28", st)).reply, /from 1 to 27/);
+assert.match((await handle("/history 1.5", st)).reply, /from 1 to 27/);
+assert.match((await handle("/history", newState())).reply, /No closed weeks/);
+
 console.log("all tests passed");

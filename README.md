@@ -40,6 +40,10 @@ Runs free on a Cloudflare Worker; data lives in one KV key.
 Forward a load, reply with the rate. `/help` lists everything:
 `/week`, `/days 3`, `/deposit off`, `/rate`, `/miles`, `/remove`, `/newweek`, `/history`, `/set`, `/fixed`.
 
+Closed-week summaries are retained without a fixed week limit. Use `/history` for
+the most recent 10 weeks and `/history 2` for the next page. The bot stores text-derived
+load fields and weekly totals in KV. It ignores attachments such as PDFs.
+
 ## Dev
 
 `npm test` runs the parser and calculation tests (no network).

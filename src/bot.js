@@ -53,7 +53,7 @@ Then reply with the rate as a plain number.
 /miles N – set miles of last load
 /remove N – remove load number N
 /newweek – close the week and start a new one
-/history – past weeks
+/history [page] – past weeks, 10 per page
 /set mpg|fuel|share|rate|dep|cap|paid|home VALUE
 /fixed – list fixed costs
 /fixed NAME AMOUNT [p] – add or change (p = prorate)
@@ -123,15 +123,23 @@ export async function handle(textIn, state, deps = {}) {
         if (i >= 0) S.fixed[i] = [S.fixed[i][0], amount, pr]; else S.fixed.push([name, amount, pr]);
         return reply(`${name}: ${$(amount)}${pr ? " (prorated)" : ""}`);
       }
-      case "/history":
-        return reply(state.history.length
-          ? state.history.slice(-10).map((h) => `${h.date}: ${h.loads} loads, ${mi(h.miles)} mi, gross ${$(h.gross)}, net ${$(h.net)}`).join("\n")
-          : "No closed weeks yet.");
+      case "/history": {
+        if (!state.history.length) return reply("No closed weeks yet.");
+        const pageSize = 10;
+        const page = args.length ? Number(args[0]) : 1;
+        const pages = Math.ceil(state.history.length / pageSize);
+        if (args.length > 1 || !Number.isSafeInteger(page) || page < 1 || page > pages) {
+          return reply(`Use /history with a page from 1 to ${pages}.`);
+        }
+        const end = state.history.length - (page - 1) * pageSize;
+        const weeks = state.history.slice(Math.max(0, end - pageSize), end);
+        const lines = weeks.map((h) => `${h.date}: ${h.loads} loads, ${mi(h.miles)} mi, gross ${$(h.gross)}, net ${$(h.net)}`);
+        return reply(`Week history · page ${page}/${pages}\n${lines.join("\n")}`);
+      }
       case "/newweek": {
         const c = calcWeek(S, W);
         const text2 = summary(S, W, "Week closed");
         state.history.push({ date: new Date().toISOString().slice(0, 10), loads: c.loads, miles: c.miles, gross: c.gross, net: c.net });
-        state.history = state.history.slice(-52);
         S.paid += c.deposit; // deposit actually charged counts toward the cap
         state.week = freshWeek();
         state.pending = null;
