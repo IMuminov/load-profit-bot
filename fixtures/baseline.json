@@ -1,0 +1,47 @@
+{
+  "open-week": {
+    "loads": 2,
+    "gross": 3500,
+    "miles": 1280,
+    "days": 5,
+    "share": 420,
+    "truck": 115.2,
+    "gallons": 150.588235,
+    "fuel": 647.529412,
+    "deposit": 250,
+    "fixed": 1467.142857,
+    "fixedFull": 2010,
+    "costs": 2899.872269,
+    "net": 600.127731,
+    "costPerMile": 2.265525,
+    "grossPerMile": 2.734375,
+    "netPerDay": 120.025546,
+    "grossPerDay": 700
+  },
+  "pending-rate": {
+    "loads": 1,
+    "gross": 0,
+    "miles": 600,
+    "days": 7,
+    "share": 0,
+    "truck": 54,
+    "gallons": 70.588235,
+    "fuel": 303.529412,
+    "deposit": 250,
+    "fixed": 680,
+    "fixedFull": 680,
+    "costs": 1287.529412,
+    "net": -1287.529412,
+    "costPerMile": 2.145882,
+    "grossPerMile": 0,
+    "netPerDay": -183.932773,
+    "grossPerDay": 0
+  },
+  "closed-weeks": {
+    "weeks": 3,
+    "loads": 5,
+    "miles": 3600,
+    "gross": 9100,
+    "net": 1170.65
+  }
+}

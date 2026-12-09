@@ -1,0 +1,12 @@
+{
+  "settings": {"mpg": 8.5, "fuel": 4.3, "share": 12, "rate": 0.09, "dep": 250, "cap": 2500, "paid": 750, "home": "",
+    "fixed": [["Insurance", 350, 1], ["Trailer rental", 300, 1], ["IFTA", 30, 0]]},
+  "week": {"days": 7, "depositOn": true, "loads": []},
+  "history": [
+    {"date": "2026-11-15", "loads": 3, "miles": 2100, "gross": 5200, "net": 1210.55},
+    {"date": "2026-11-22", "loads": 2, "miles": 1500, "gross": 3900, "net": 640.1},
+    {"date": "2026-11-29", "loads": 0, "miles": 0, "gross": 0, "net": -680}
+  ],
+  "pending": null,
+  "lastZip": null
+}

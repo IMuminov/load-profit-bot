@@ -1,0 +1,12 @@
+{
+  "settings": {"mpg": 8.5, "fuel": 4.3, "share": 12, "rate": 0.09, "dep": 250, "cap": 2500, "paid": 500, "home": "10001",
+    "fixed": [["Insurance", 350, 1], ["IFTA", 30, 0], ["ELD logbook", 30, 0], ["Prepass", 5, 0], ["Samsara", 5, 0],
+      ["HOS monitoring", 25, 0], ["Trailer rental", 300, 1], ["Truck rental (leasing)", 1250, 1], ["Tablet rental", 15, 0]]},
+  "week": {"days": 5, "depositOn": true, "loads": [
+    {"loadNo": "T00000001", "broker": "SAMPLE BROKER", "miles": 870, "rate": 2400, "from": "07097", "to": "53154", "pu": "12-06-2026 asap", "del": "12-06-2026 18:30"},
+    {"loadNo": "T00000002", "broker": "SAMPLE BROKER", "miles": 410, "rate": 1100, "from": "53154", "to": "46201", "pu": "12-07-2026 08:00", "del": "12-07-2026 17:00"}
+  ]},
+  "history": [],
+  "pending": null,
+  "lastZip": "46201"
+}
