@@ -5,7 +5,7 @@ main = "src/worker.js"
 compatibility_date = "2026-01-01"
 keep_vars = true   # never drop variables set in the Cloudflare dashboard on deploy
 
-# The bot's data (one KV key). The Finance page reads it through GET /finance-read/state (needs FINANCE_READ_TOKEN).
+# The bot's data (one KV key).
 # This is the weekly-net Worker's existing storage (weekly-net-state), where the loads are. Keep the id:
 # without it Cloudflare would create a new, empty storage on deploy.
 [[kv_namespaces]]
@@ -14,7 +14,6 @@ id = "e4771b15e4af43d48f4ec67be61a2d12"
 
 [vars]
 WRITER = "kv"                                          # kv | paused | d1  (d1 only after docs/CUTOVER.md)
-FINANCE_ALLOWED_ORIGINS = "https://imuminov.github.io"  # sites allowed to read; comma-separated
 # Address Telegram sends messages to (webhook). Without it the bot polls.
 PUBLIC_URL = "https://weekly-net.imuminov1-618.workers.dev"
 

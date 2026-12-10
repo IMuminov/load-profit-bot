@@ -212,7 +212,6 @@ Weeks run Monday–Sunday.
 
 Typed commands still work:
 
-/website – a link that connects the Finance page to your loads
 /clearweek – remove every load from this week (/clearweek last = last week)
 /undo – bring back what /clearweek removed
 /remove N – remove load number N (as listed in 📊 Week)

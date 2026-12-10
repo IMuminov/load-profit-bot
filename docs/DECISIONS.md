@@ -47,3 +47,8 @@ Now the owner sends /website in Telegram: the bot creates a 48-hex token, stores
 one write), and replies with `https://imuminov.github.io/Elevation-profile/#bot=<address>&token=<token>`. The read
 endpoint accepts that token or the old secret. Each /website replaces the token (revokes older links). Only the
 owner chat gets a link. The token is in the Telegram message too, for pasting into the home-screen app.
+
+### 2026-12-10 — Finance read removed from this bot
+The read token (FINANCE_READ_TOKEN, /website, GET /finance-read/state, legacyView) is gone. Elevation Profile →
+Finance now reads the new bot `IMuminov/load-board-bot`, which checks a Telegram login instead of a token. This bot
+keeps handling Telegram until the owner switches over.

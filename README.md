@@ -36,19 +36,9 @@ Weeks run Monday–Sunday by themselves. Runs free on a Cloudflare Worker. Data 
    ```
    From now on only you can use the bot.
 
-## Show the bot's data in Elevation Profile → Finance
-
-Send **/website** to the bot in Telegram and tap **🌐 Open Finance**. That's all.
-
-The bot makes a random read token itself, keeps it in its own storage (KV key `finance_link_token`) and puts it in
-the link after `#`, which browsers never send to a server. Each /website replaces the token, so older links stop
-working. If the home-screen app doesn't open from Telegram, open Finance there and paste the token from the same
-message as *Read token* (address `https://weekly-net.imuminov1-618.workers.dev`).
-
-A `FINANCE_READ_TOKEN` secret on the Worker still works as well, but is no longer needed.
-
-The endpoint `GET /finance-read/state` is read-only, needs the token, and only allows browser requests from
-`FINANCE_ALLOWED_ORIGINS` (wrangler.toml). Rotate the token by sending /website again.
+## Elevation Profile → Finance
+This bot no longer feeds the Finance page. The new bot, `IMuminov/load-board-bot`, does (Telegram login, no token).
+This one keeps running for Telegram until the new one is in use.
 
 ## Use
 
